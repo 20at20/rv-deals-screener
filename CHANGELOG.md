@@ -4,6 +4,23 @@ Each entry is a YAML block: date, case count, and per-file description of what c
 
 ---
 
+- date: 2026-11-26
+  cases: manual (user feedback round)
+  changes:
+    screener_system.md:
+      - "Reliability split in two steps: new data_sufficiency + data_gaps fields judged from pipeline-computed DATA AVAILABILITY facts; conviction is capped by data_sufficiency (also enforced in code)"
+      - "Doer tiers: ANY meaningful role at a well-known VC-backed startup/scaleup = GOOD (prior founding not required); removed contradicting MID/WEAK lines"
+      - "Market factors: Timing removed, replaced by Product & Competition"
+      - "Disqualifier #2: seed round in Additional context = round being raised now, not a disqualifier (fixes 6 wrong Decision=0 cases)"
+      - "data_sufficiency judges presence of data, not quality; solo founder is not a gap; anchored to pipeline fact 'Founders with missing or empty profiles'"
+      - "Defined Market Expertise STRONG (~3+ years in target industry); MID + STRONG expertise = Decision 2 even if competition is crowded (regression found in testing: medium scenario dropped 2→3 after Timing removal)"
+    market_research_system.md:
+      - "Rewritten output: '## MARKET' one-sentence format (category first, >=1 figure with year, >$10B verdict, proxy stated) + '## PRODUCT & COMPETITION'; Timing and Scalability sections removed; ~120 words max"
+    market_summary_system.md:
+      - "Deleted — market output is now short enough to pass to the screener directly (one fewer API call per deal)"
+
+---
+
 - date: 2026-04-07 14:34 UTC
   cases: 7
   changes:

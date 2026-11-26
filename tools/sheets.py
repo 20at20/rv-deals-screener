@@ -5,6 +5,7 @@ Layer: T (Tool) — stateless, input in / output out
 
 import os
 import json
+import re
 import gspread
 from google.oauth2.service_account import Credentials
 
@@ -77,6 +78,43 @@ def get_pending_rows(sheet_id: str, sheet_name: str = "Sheet1") -> list[dict]:
         pending.append(row)
 
     return pending
+
+
+def normalize_domain(website: str) -> str:
+    """
+    Reduce a website to its bare domain so duplicates match regardless of formatting.
+    'https://www.Pedlar.de/en/' → 'pedlar.de'. Returns '' for empty input.
+    """
+    domain = website.strip().lower()
+    domain = re.sub(r"^[a-z]+://", "", domain)  # scheme
+    domain = domain.split("/")[0].split("?")[0].split("#")[0]  # path, query, fragment
+    domain = domain.split(":")[0]  # port
+    return domain.removeprefix("www.")
+
+
+def get_screened_websites(sheet_id: str, sheet_name: str = "Sheet1") -> dict[str, tuple[int, str]]:
+    """
+    Return {normalized_domain: (row_index, priority)} for every row that already has a Priority.
+    Only the first (earliest) screened row per domain is kept.
+    Rows marked 'Done' but without a Priority are NOT included — those runs failed and may be retried.
+    """
+    ws = _get_client().open_by_key(sheet_id).worksheet(sheet_name)
+    headers = ws.row_values(1)
+    for col in ("Company website", "Priority"):
+        if col not in headers:
+            raise ValueError(f"[sheets] Column '{col}' not found in sheet headers")
+
+    # col_values per column (not get_all_values) — robust to blank rows mid-sheet
+    websites = ws.col_values(headers.index("Company website") + 1)
+    priorities = ws.col_values(headers.index("Priority") + 1)
+
+    screened: dict[str, tuple[int, str]] = {}
+    for i in range(1, len(websites)):  # index 0 is the header
+        domain = normalize_domain(websites[i])
+        priority = priorities[i].strip() if i < len(priorities) else ""
+        if domain and priority and domain not in screened:
+            screened[domain] = (i + 1, priority)  # i=1 is sheet row 2
+    return screened
 
 
 def get_feedback_rows(sheet_id: str, sheet_name: str = "Sheet1") -> list[dict]:

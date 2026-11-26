@@ -12,18 +12,22 @@ Input branching (per row):
 Steps per company:
   1. Collect founder profiles (via one of the paths above)
   2. Format profiles → team_data
-  3. Research market via Claude web search
-  4. Score deal via VC screener agent
+  3. Research market + product/competition via Claude web search
+  4. Compute data availability facts (deterministic) → score deal via VC screener agent
   5. Write results back to Google Sheet
+
+Run-level rules (screen_all_deals):
+  - A row whose website domain was already screened is skipped: Make analysis = "Duplicate"
+  - A row that raises is marked: Make analysis = "Error", error message in Comments
+    (set Make analysis back to "Yes" to retry)
 """
 
-import os
 import re
 import time
 
 import tools.apify as apify
 import tools.sheets as sheets
-from agents.market_researcher import research_market, summarize_market
+from agents.market_researcher import has_market_data, research_market
 from agents.team_researcher import research_team
 from agents.vc_screener import score_deal
 from tools.claude_client import run_agent
@@ -77,7 +81,33 @@ def _format_team_profiles(profiles: list[dict]) -> str:
     return "\n\n----------------------\n\n".join(blocks)
 
 
-def process_one_deal(sheet_id: str, row: dict) -> None:
+def _data_availability(
+    team_source: str,
+    founder_urls_found: int,
+    profiles: list[dict],
+    has_website: bool,
+    market_status: str,
+    has_additional_context: bool,
+) -> str:
+    """Factual summary of what data the pipeline collected — the screener judges data sufficiency from it."""
+    lines = [f"- Team data source: {team_source}"]
+    if team_source == "LinkedIn profiles":
+        with_history = sum(1 for p in profiles if p.get("experiences"))
+        if founder_urls_found:
+            lines.append(f"- Founder LinkedIn URLs found: {founder_urls_found}; profiles retrieved: {len(profiles)}")
+        else:
+            lines.append(f"- Founder profiles retrieved: {len(profiles)}")
+        lines.append(f"- Profiles with work history: {with_history} of {len(profiles)}")
+        missing = max(founder_urls_found - len(profiles), 0) + (len(profiles) - with_history)
+        lines.append(f"- Founders with missing or empty profiles: {missing}")
+    lines.append(f"- Company website: {'provided' if has_website else 'not provided'}")
+    lines.append(f"- Market/product research: {market_status}")
+    lines.append(f"- Analyst additional context: {'provided' if has_additional_context else 'none'}")
+    return "\n".join(lines)
+
+
+def process_one_deal(sheet_id: str, row: dict) -> int:
+    """Screen one row and write results to the sheet. Returns the Priority decision."""
     company_website = (row.get("Company website") or "").strip()
     founder_linkedin_raw = (row.get("Founder Linkedins") or "").strip()
     additional_context = (row.get("Additional context") or "").strip()
@@ -123,23 +153,45 @@ def process_one_deal(sheet_id: str, row: dict) -> None:
     # ── 3. Run Claude web search only when no LinkedIn data available ─────
     if linkedin_team_data:
         team_data = linkedin_team_data
+        team_source = "LinkedIn profiles"
     else:
-        web_team_data = research_team(company_website or founder_linkedin_raw)
-        team_data = web_team_data
+        team_data = research_team(company_website or founder_linkedin_raw)
+        team_source = "web search only (no LinkedIn profiles retrieved)"
 
-    # ── 4. Research market ────────────────────────────────────────────────
+    # ── 4. Research market + product/competition ─────────────────────────
     is_stealth = any(
         phrase in team_data.lower()
         for phrase in ("stealth startup", "stealth company", "stealth mode")
     )
     market_data = research_market(company_website) if (company_website and not is_stealth) else ""
+    if is_stealth:
+        market_status = "skipped — stealth company (not expected)"
+    elif not company_website:
+        market_status = "skipped — no company website"
+    elif has_market_data(market_data):
+        market_status = "found"
+    else:
+        market_status = "attempted, nothing reliable found"
 
     # ── 5. Score ─────────────────────────────────────────────────────────
-    market_summary = summarize_market(market_data)
-    result = score_deal(team_data=team_data, market_data=market_summary, additional_context=additional_context)
+    data_availability = _data_availability(
+        team_source=team_source,
+        founder_urls_found=len(linkedin_urls),
+        profiles=profiles,
+        has_website=bool(company_website),
+        market_status=market_status,
+        has_additional_context=bool(additional_context),
+    )
+    print(f"[workflow] Data availability:\n{data_availability}")
+    result = score_deal(
+        team_data=team_data,
+        market_data=market_data,
+        additional_context=additional_context,
+        data_availability=data_availability,
+    )
 
     # ── 6. Short description ──────────────────────────────────────────────
-    context_for_description = market_summary or team_data[:800]
+    context_for_description = market_data if has_market_data(market_data) else team_data[:800]
     short_description = run_agent(
         system="Write one sentence describing what this company does as a clear business idea. Be specific and laconic — no jargon, no filler words. Output only the sentence, nothing else.",
         user=f"Company: {company_website}\n\n{context_for_description}",
@@ -147,8 +199,14 @@ def process_one_deal(sheet_id: str, row: dict) -> None:
     )
 
     # ── 7. Write back ─────────────────────────────────────────────────────
-    conviction = result.get("conviction", "")
-    comment = f"Conviction: {conviction}\n\n{result['comment']}" if conviction else result["comment"]
+    header_lines = []
+    if result.get("data_sufficiency"):
+        gaps = result.get("data_gaps", "")
+        has_gaps = gaps and gaps.strip().lower() != "none"
+        header_lines.append(f"Data: {result['data_sufficiency']}" + (f" — {gaps}" if has_gaps else ""))
+    if result.get("conviction"):
+        header_lines.append(f"Conviction: {result['conviction']}")
+    comment = "\n".join(header_lines) + "\n\n" + result["comment"] if header_lines else result["comment"]
 
     updates = {
         "Priority": result["decision"],
@@ -168,6 +226,22 @@ def process_one_deal(sheet_id: str, row: dict) -> None:
         row_index=row.get("_row_index"),
     )
     print(f"[workflow] ✓ {company_website or founder_linkedin_raw} → Priority {result['decision']}")
+    return result["decision"]
+
+
+def _mark_row(sheet_id: str, row: dict, updates: dict) -> None:
+    """Write a status to a row. Never raises — a failed status write must not stop the run."""
+    try:
+        sheets.update_row(
+            sheet_id=sheet_id,
+            sheet_name=SHEET_NAME,
+            match_col="Company website",
+            match_val=(row.get("Company website") or "").strip(),
+            updates=updates,
+            row_index=row.get("_row_index"),
+        )
+    except Exception as e:
+        print(f"[workflow] WARNING: could not write status to row {row.get('_row_index')}: {e}")
 
 
 def screen_all_deals(sheet_id: str) -> None:
@@ -182,21 +256,48 @@ def screen_all_deals(sheet_id: str) -> None:
         print("[workflow] Nothing to process.")
         return
 
-    errors = []
-    for i, row in enumerate(rows):
-        try:
-            process_one_deal(sheet_id, row)
-        except Exception as e:
-            company = row.get("Company website") or row.get("Founder Linkedins") or "unknown"
-            print(f"[workflow] ERROR processing '{company}': {e}")
-            errors.append((company, str(e)))
+    # domain → (row_index, priority) of rows already screened; updated as this run progresses
+    screened = sheets.get_screened_websites(sheet_id, sheet_name=SHEET_NAME)
 
-        if i < len(rows) - 1:
+    errors, duplicates, succeeded = [], [], 0
+    previous_ran = False
+    for row in rows:
+        company = row.get("Company website") or row.get("Founder Linkedins") or "unknown"
+        domain = sheets.normalize_domain(row.get("Company website") or "")
+
+        # ── Duplicate check (before any paid API call) ───────────────────
+        if domain in screened and screened[domain][0] != row.get("_row_index"):
+            orig_row, orig_priority = screened[domain]
+            print(f"[workflow] SKIP duplicate '{company}' — already screened in row {orig_row}")
+            _mark_row(sheet_id, row, {
+                "Make analysis": "Duplicate",
+                "Comments": f"Already screened in row {orig_row} (Priority {orig_priority}). "
+                            f"To re-screen, clear the Priority in row {orig_row} and set this row to 'Yes'.",
+            })
+            duplicates.append(company)
+            continue
+
+        if previous_ran:
             # Wait between companies to let Anthropic rate limit bucket refill (50K tokens/min free tier)
             print("[workflow] Waiting 5s before next company...")
             time.sleep(5)
+        previous_ran = True
 
-    print(f"\n[workflow] Run complete. {len(rows) - len(errors)}/{len(rows)} succeeded.")
+        try:
+            decision = process_one_deal(sheet_id, row)
+            succeeded += 1
+            if domain:
+                screened.setdefault(domain, (row.get("_row_index"), str(decision)))
+        except Exception as e:
+            print(f"[workflow] ERROR processing '{company}': {e}")
+            errors.append((company, str(e)))
+            _mark_row(sheet_id, row, {
+                "Make analysis": "Error",
+                "Comments": f"Error: {str(e)[:500]}\n\nSet 'Make analysis' back to 'Yes' to retry.",
+            })
+
+    print(f"\n[workflow] Run complete. {succeeded} succeeded, {len(duplicates)} duplicates skipped, "
+          f"{len(errors)} failed (of {len(rows)} pending).")
     if errors:
         print("[workflow] Failures:")
         for company, err in errors:

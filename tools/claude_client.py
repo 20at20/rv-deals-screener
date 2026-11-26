@@ -139,7 +139,17 @@ def run_agent_with_web_search(
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": tool_results})
 
-    return final_text.strip()
+    return strip_citation_tags(final_text).strip()
+
+
+# Matches citation markup the model sometimes writes inline after web search, incl. malformed variants:
+# <cite index="10-1">, (cite index="10-1">, </cite>
+_CITE_TAG = re.compile(r'[<(]/?cite(?:\s+index="[^"]*")?\s*>', re.IGNORECASE)
+
+
+def strip_citation_tags(text: str) -> str:
+    """Remove inline citation tags, keeping the cited text itself."""
+    return _CITE_TAG.sub("", text)
 
 
 def run_agent_json(

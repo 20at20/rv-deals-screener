@@ -1,0 +1,203 @@
+"""
+Offline unit tests — no API calls, no sheet access, no cost. Run with:  pytest
+
+The scripts in tests/ (test_vc_screener.py etc.) are manual LIVE tests that call paid APIs;
+pytest.ini restricts collection to tests/unit so they never run by accident.
+"""
+
+import threading
+import time
+
+import httpx
+import pytest
+
+import tools.apify as apify
+import tools.sheets as sheets
+import workflows.screen_deals as screen
+from agents.market_researcher import has_market_data
+from agents.vc_screener import _cap_conviction
+from tools.claude_client import load_prompt, model_for, strip_citation_tags
+from tools.prompt_edits import REQUIRED_MARKERS, apply_edits, lost_markers, missing_markers
+
+
+# ── Tools ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw, expected", [
+    ("https://www.Pedlar.de/en/", "pedlar.de"),
+    ("http://tower.dev", "tower.dev"),
+    ("neuraltrust.ai/", "neuraltrust.ai"),
+    ("https://www.regicap.com?ref=x", "regicap.com"),
+    ("  https://app.foo.io:443/path ", "app.foo.io"),
+    ("", ""),
+])
+def test_normalize_domain(raw, expected):
+    assert sheets.normalize_domain(raw) == expected
+
+
+def test_strip_citation_tags_keeps_text():
+    text = 'Market: X. (cite index="10-1">$36B in 2025</cite>. Keep (citation needed).'
+    assert strip_citation_tags(text) == "Market: X. $36B in 2025. Keep (citation needed)."
+
+
+def test_model_for_env_override(monkeypatch):
+    monkeypatch.setenv("SCREENER_MODEL", "claude-test")
+    assert model_for("screener") == "claude-test"
+    monkeypatch.setenv("SCREENER_MODEL", "  ")
+    assert model_for("screener") == "claude-sonnet-4-6"
+
+
+def test_apify_http_error_raises(monkeypatch):
+    monkeypatch.setenv("APIFY_API_KEY", "x")
+    monkeypatch.setattr(apify.httpx, "post",
+                        lambda url, **kw: httpx.Response(403, request=httpx.Request("POST", url), text="no"))
+    with pytest.raises(apify.ApifyError, match="HTTP 403"):
+        apify.find_founders("example.com")
+
+
+def test_update_row_single_batch_user_entered(monkeypatch):
+    calls = []
+
+    class FakeWs:
+        def row_values(self, i): return ["Company website", "Priority", "Comments"]
+        def batch_update(self, data, **kw): calls.append((data, kw))
+
+    class FakeClient:
+        def open_by_key(self, k): return self
+        def worksheet(self, n): return FakeWs()
+
+    monkeypatch.setattr(sheets, "_get_client", lambda: FakeClient())
+    sheets.update_row("id", "Sheet1", "Company website", "x", {"Priority": 1, "Comments": "c", "Missing": "?"}, row_index=7)
+    assert len(calls) == 1, "all cells must go in ONE request"
+    data, kw = calls[0]
+    assert data == [{"range": "B7", "values": [["1"]]}, {"range": "C7", "values": [["c"]]}]
+    assert kw["value_input_option"] == sheets.gspread.utils.ValueInputOption.user_entered
+
+
+# ── Prompt edits (refiner safety) ────────────────────────────────────────────
+
+def test_current_prompts_have_required_markers():
+    """Guards manual prompt edits too: code slices/parses on these markers."""
+    for key in REQUIRED_MARKERS:
+        assert missing_markers(key, load_prompt(f"{key}.md")) == [], key
+
+
+def test_apply_edits_rejects_ambiguous_missing_unknown():
+    prompts = {"screener_system": "A rule.\nB rule. B rule."}
+    _, applied, rejected = apply_edits(prompts, [
+        {"file": "screener_system", "old": "A rule.", "new": "A rule!"},
+        {"file": "screener_system", "old": "B rule.", "new": "x"},
+        {"file": "screener_system", "old": "nope", "new": "x"},
+        {"file": "other", "old": "A", "new": "x"},
+    ])
+    assert len(applied) == 1
+    assert [r["rejected_because"] for r in rejected] == [
+        "old text matches 2 places (ambiguous)", "old text not found", "unknown prompt 'other'"]
+
+
+def test_lost_markers_catches_partial_deletion():
+    before = "## MARKET\n## PRODUCT & COMPETITION\nexample:\n## MARKET\n## PRODUCT & COMPETITION\nMarket data cannot be reliably determined"
+    after = before.replace("## PRODUCT & COMPETITION\nexample", "example", 1)
+    assert lost_markers("market_research_system", before, after) == ["## PRODUCT & COMPETITION"]
+
+
+def test_refiner_case_statuses(monkeypatch):
+    import agents.prompt_refiner as pr
+    prompts = {k: load_prompt(f"{k}.md") for k in REQUIRED_MARKERS}
+    responses = iter([
+        {"edits": [{"file": "screener_system", "old": "## SCORING", "new": "## SCORING\n(new rule)"}]},
+        {"edits": []},
+        {"edits": [{"file": "market_research_system",
+                    "old": "## PRODUCT & COMPETITION\nProduct: <one sentence>", "new": "Product: <one sentence>"}]},
+        RuntimeError("bad JSON"),
+    ])
+
+    def fake(**kw):
+        r = next(responses)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(pr, "run_agent_json", fake)
+    out = pr.refine_prompts([{"company": c, "analyst_note": "n", "_row_index": i} for i, c in enumerate("abcd")], prompts)
+    assert [r["status"] for r in out["cases"]] == ["applied", "no_change", "rejected", "error"]
+    assert out["cases"][0]["applied"][0]["reason"].startswith("Analyst note:")  # fallback reason
+    assert out["prompts"]["market_research_system"] == prompts["market_research_system"]
+
+
+# ── Agents (pure logic) ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("conviction, data, decision, expected", [
+    ("High", "Insufficient", 1, "Low"),
+    ("High", "Partial", 2, "Medium"),
+    ("Medium", "Partial", 2, "Medium"),
+    ("Low", "Sufficient", 3, "Low"),
+    ("High", "Insufficient", 0, "High"),  # disqualifier exemption
+    ("High", "", 1, "High"),              # unknown sufficiency → untouched
+])
+def test_cap_conviction(conviction, data, decision, expected):
+    assert _cap_conviction(conviction, data, decision) == expected
+
+
+def test_has_market_data():
+    assert not has_market_data("")
+    assert not has_market_data("Market data cannot be reliably determined from available information.")
+    assert has_market_data("## MARKET\nMarket: X")
+
+
+# ── Workflow ─────────────────────────────────────────────────────────────────
+
+def test_data_availability_lists_lookup_errors():
+    text = screen._data_availability("LinkedIn profiles", 2, [{"experiences": [1]}, {"experiences": []}],
+                                     True, "found", False, ["contact DB lookup failed: HTTP 403"])
+    assert "Founders with missing or empty profiles: 1" in text
+    assert "Lookup errors" in text and "HTTP 403" in text
+
+
+def test_screen_all_deals_duplicates_and_errors(monkeypatch):
+    rows = [{"_row_index": 2, "Company website": "https://www.tower.dev/"},  # dup of existing row 155
+            {"_row_index": 3, "Company website": "https://new.ai"},          # succeeds
+            {"_row_index": 4, "Company website": "new.ai/about"},            # dup within the same run
+            {"_row_index": 5, "Company website": "https://boom.io"}]         # raises
+    writes = []
+    monkeypatch.setattr(screen.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sheets, "get_pending_rows", lambda *a, **k: rows)
+    monkeypatch.setattr(sheets, "get_screened_websites", lambda *a, **k: {"tower.dev": (155, "1")})
+    monkeypatch.setattr(sheets, "update_row", lambda **kw: writes.append((kw["row_index"], kw["updates"])))
+
+    def fake_process(sid, row):
+        if "boom" in row["Company website"]:
+            raise RuntimeError("Apify timeout")
+        return 2
+
+    monkeypatch.setattr(screen, "process_one_deal", fake_process)
+    screen.screen_all_deals("id")
+    assert [(r, u["Make analysis"]) for r, u in writes] == [(2, "Duplicate"), (4, "Duplicate"), (5, "Error")]
+    assert "row 155" in writes[0][1]["Comments"] and "row 3 (Priority 2)" in writes[1][1]["Comments"]
+    assert "Apify timeout" in writes[2][1]["Comments"]
+
+
+# ── Server ───────────────────────────────────────────────────────────────────
+
+def test_server_auth_and_single_job(monkeypatch):
+    import server
+    gate = threading.Event()
+    monkeypatch.setattr(server, "screen_all_deals", lambda sid: gate.wait(5))
+    monkeypatch.setattr(server, "run_refinement", lambda sid: None)
+    monkeypatch.setattr(server, "GOOGLE_SHEET_ID", "x")
+    client = server.app.test_client()
+
+    monkeypatch.setattr(server, "WEBHOOK_SECRET", "")
+    assert client.post("/run").status_code == 500  # fail closed
+
+    monkeypatch.setattr(server, "WEBHOOK_SECRET", "s3cret")
+    assert client.post("/run", headers={"X-Webhook-Secret": "wrong"}).status_code == 401
+    ok = {"X-Webhook-Secret": "s3cret"}
+    assert client.post("/run", headers=ok).status_code == 202
+    assert client.post("/run", headers=ok).status_code == 409     # double click
+    assert client.post("/refine", headers=ok).status_code == 409  # refine blocked during screening
+    gate.set()
+    for _ in range(50):  # wait for the job thread to release the lock
+        if not server._job_lock.locked():
+            break
+        time.sleep(0.02)
+    assert client.post("/refine", headers=ok).status_code == 202

@@ -13,6 +13,7 @@ This project is created to make a screening of the projects for early-stage VC f
 - Install: `pip install -r requirements.txt`
 - Run pipeline directly: `python main.py`
 - Run webhook server locally: `python server.py`
+- Offline unit tests (free, run before every push): `pytest` — only `tests/unit/`; `tests/test_*.py` are live scripts that call paid APIs
 - Credentials: copy `.env.template` → `.env` and fill in all values
 
 ## Webhook server (server.py)

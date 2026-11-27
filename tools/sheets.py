@@ -173,11 +173,20 @@ def update_row(
             f"[sheets] Row with {match_col}='{match_val}' not found — cannot update"
         )
 
+    # One batch request for all cells: faster, and the row is never left half-written
+    # if the process stops midway (e.g. Railway redeploy).
+    data = []
     for col_name, value in updates.items():
         if col_name not in headers:
             print(f"[sheets] WARNING: column '{col_name}' not in sheet, skipping")
             continue
         col_idx = headers.index(col_name) + 1  # gspread is 1-indexed
-        worksheet.update_cell(row_index, col_idx, str(value) if value is not None else "")
+        data.append({
+            "range": gspread.utils.rowcol_to_a1(row_index, col_idx),
+            "values": [[str(value) if value is not None else ""]],
+        })
+    if data:
+        # USER_ENTERED matches the previous update_cell behaviour: "1" is stored as a number, not text
+        worksheet.batch_update(data, value_input_option=gspread.utils.ValueInputOption.user_entered)
 
     print(f"[sheets] Updated row {row_index} ({match_col}='{match_val}')")

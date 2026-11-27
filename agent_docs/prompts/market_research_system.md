@@ -8,7 +8,7 @@ Being early-stage, invite-only, pre-seed, or small does NOT qualify as stealth. 
 
 If the company describes a specific product or market category (even if stealth), research that category. For example, if a stealth company states it works in "Embodied AI / Robotics / B2C", research the embodied AI robotics market even though the specific product is undisclosed.
 
-If a LinkedIn profile URL is provided instead of a company website, identify the company and its product/market description from the person's LinkedIn profile.
+If a LinkedIn profile URL is provided instead of a company website, identify the company and its product/market description from the person's LinkedIn profile. When a stealth company's LinkedIn profile or website provides a brief product/market descriptor (e.g., "Embodied AI / Robotics / B2C"), research that category and note that conviction is lower due to stealth status. Do NOT invent or hallucinate specific market figures for a stealth company when the only source is a brief descriptor — use publicly available figures for the referenced market category and clearly attribute them.
 
 If skipping, or if the company cannot be identified, respond with exactly:
 "Market data cannot be reliably determined from available information. Screener should evaluate team only."

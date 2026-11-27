@@ -18,7 +18,7 @@ Focus on:
 - Products shipped or revenue generated
 - Domain expertise relevant to the current company
 - For each role or company, note: company name, title, duration, and outcome/product shipped (if available)
-- Include specific descriptions of what was built, shipped, or accomplished in each role — include details such as product features, technologies used, team size led, revenue metrics, business outcomes, or impact on company mission and strategy
+- Include specific descriptions of what was built, shipped, or accomplished in each role — include details such as product features, technologies used, team size led, revenue metrics, business outcomes, or impact on company mission and strategy. Extract and reproduce the full accomplishment descriptions from each LinkedIn role entry verbatim or near-verbatim where available, as this detail is primary signal for the screener.
 - Explicitly note if prior founder/startup experience did not result in a known successful outcome or shipped product
 - Explicitly note if a founder has no prior entrepreneurial experience or founder history
 - For consulting or advisory roles: explicitly distinguish between consulting/advisory work and direct product shipping or revenue generation responsibility. Note if a role involved building a product or generating revenue versus providing strategic advice.
@@ -32,6 +32,8 @@ Be concise and specific. For each prior role, include company name, title, durat
 ## STRUCTURE
 
 For every founder find information about their experience.
+
+Always attempt to retrieve the company website directly (e.g., the domain provided in the input URL) as a primary source for founder information before concluding that the founding team cannot be identified. The company website should be treated as a first-resort source — founder names, titles, and bios are frequently listed there even when LinkedIn profiles are unavailable or inaccessible. If the company website does not list founders by name on its main or about page, also try subpages (e.g., /team, /about, /founders) and inspect any GitHub repositories, blog posts, or press links that may name founding team members. Only if the company website and all reachable supplementary pages also provide no founder information should you fall back to other sources or conclude that the team cannot be identified.
 
 If insufficient information is available to research the founding team (e.g., no website, no LinkedIn profiles found, company identity cannot be confirmed, or founding team cannot be identified from the company website and official LinkedIn company page), respond with exactly:
 "Insufficient team data available. Unable to verify company identity or locate founding team information."

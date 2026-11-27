@@ -51,5 +51,17 @@ Each entry: what went wrong → rule that prevents it from happening again.
 **What went wrong (potential):** harvestapi~linkedin-company-employees returns full profile data (experience, education, skills) directly. Using it AND enrich_linkedin() would be redundant.
 **Rule:** When using harvestapi for company employee scraping, normalize its output to the enrich_linkedin() schema in the tool layer so the workflow and formatter stay unchanged. Do not call enrich_linkedin() on top of it.
 
+### 11. Server-side web search never stops with `tool_use` — handle `pause_turn`
+**What went wrong:** `run_agent_with_web_search` looped on `stop_reason == "tool_use"`, which never happens for server tools (web search runs inside the API call). A long search stops with `pause_turn`, which the code treated as final — returning a half-finished answer.
+**Rule:** For server tools, loop on `pause_turn`: append the assistant `response.content` and call again with NO extra user message. Cap the resumes and log a warning when the cap or `max_tokens` is hit.
+
+### 12. gspread `batch_update` defaults to RAW, `update_cell` uses USER_ENTERED
+**What went wrong (caught before shipping):** Replacing per-cell writes with `batch_update` would have stored Priority "1" as text instead of a number, silently breaking sheet filters/formulas.
+**Rule:** When switching gspread write methods, pass `value_input_option=ValueInputOption.user_entered` explicitly. Check the library source for defaults before changing a write path.
+
+### 13. The prompt refiner needs edits + validation + a judgment-capable model
+**What went wrong:** Full-prompt rewrites by Haiku accumulated contradicting rules and would exceed the output limit as prompts grew. In testing, Haiku also turned vague notes ("not our market") into invented geography rules.
+**Rule:** The refiner proposes find-and-replace edits; `tools/prompt_edits.py` rejects edits that don't match exactly once or that reduce the count of a required marker. Run it on `REFINER_MODEL` (Sonnet-class). Vague notes → no edit. Test any refiner change with a dry run on real feedback rows before letting it push.
+
 ---
-*Last updated: 2026-04-21*
+*Last updated: 2026-11-27*

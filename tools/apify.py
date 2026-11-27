@@ -23,7 +23,12 @@ def _api_key() -> str:
     return key
 
 
+class ApifyError(Exception):
+    """An Apify actor call failed (HTTP error, timeout, bad response) — distinct from 'no results'."""
+
+
 def _post(actor: str, payload: dict, timeout: int = TIMEOUT) -> list[dict]:
+    """Run an actor synchronously. Returns its dataset items; raises ApifyError if the call fails."""
     url = f"{APIFY_BASE}/{actor}/run-sync-get-dataset-items"
     headers = {
         "Authorization": f"Bearer {_api_key()}",
@@ -33,13 +38,16 @@ def _post(actor: str, payload: dict, timeout: int = TIMEOUT) -> list[dict]:
         response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
         response.raise_for_status()
         data = response.json()
-        return data if isinstance(data, list) else []
     except httpx.HTTPStatusError as e:
         print(f"[apify] HTTP error from {actor}: {e.response.status_code} — {e.response.text[:200]}")
-        return []
+        raise ApifyError(f"HTTP {e.response.status_code}") from e
+    except httpx.TimeoutException as e:
+        print(f"[apify] Timeout calling {actor} after {timeout}s")
+        raise ApifyError(f"timeout after {timeout}s") from e
     except Exception as e:
         print(f"[apify] Error calling {actor}: {e}")
-        return []
+        raise ApifyError(type(e).__name__) from e
+    return data if isinstance(data, list) else []
 
 
 def find_founders(company_domain: str) -> list[dict]:
@@ -161,6 +169,4 @@ def enrich_linkedin(linkedin_urls: list[str]) -> list[dict]:
 
     results = _post("anchor~linkedin-profile-enrichment", {"startUrls": start_urls})
     print(f"[apify] Enriched {len(results)} profile(s)")
-    if results:
-        print(f"[apify] Sample keys from first result: {list(results[0].keys())}")
     return results

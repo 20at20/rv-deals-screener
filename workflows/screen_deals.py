@@ -81,6 +81,16 @@ def _format_team_profiles(profiles: list[dict]) -> str:
     return "\n\n----------------------\n\n".join(blocks)
 
 
+def _lookup(label: str, errors: list[str], empty, fn, *args):
+    """Run an Apify lookup. On failure, record '<label> failed: <reason>' in errors and return `empty`,
+    so the fallback chain continues but the failure is not mistaken for 'nothing found'."""
+    try:
+        return fn(*args)
+    except apify.ApifyError as e:
+        errors.append(f"{label} failed: {e}")
+        return empty
+
+
 def _data_availability(
     team_source: str,
     founder_urls_found: int,
@@ -88,6 +98,7 @@ def _data_availability(
     has_website: bool,
     market_status: str,
     has_additional_context: bool,
+    lookup_errors: list[str] | None = None,
 ) -> str:
     """Factual summary of what data the pipeline collected — the screener judges data sufficiency from it."""
     lines = [f"- Team data source: {team_source}"]
@@ -103,6 +114,8 @@ def _data_availability(
     lines.append(f"- Company website: {'provided' if has_website else 'not provided'}")
     lines.append(f"- Market/product research: {market_status}")
     lines.append(f"- Analyst additional context: {'provided' if has_additional_context else 'none'}")
+    if lookup_errors:
+        lines.append(f"- Lookup errors (data may exist but could not be fetched): {'; '.join(lookup_errors)}")
     return "\n".join(lines)
 
 
@@ -117,6 +130,7 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
     # ── 1. Collect founder profiles ───────────────────────────────────────
     linkedin_urls: list[str] = []
     pre_fetched_profiles: list[dict] = []
+    lookup_errors: list[str] = []
 
     if founder_linkedin_raw:
         linkedin_urls = _parse_linkedin_urls(founder_linkedin_raw)
@@ -125,14 +139,16 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
         match_col, match_val = "Company website", company_website
 
         # Step 1a: contact DB — fast, returns URLs for enrichment
-        founders_raw = apify.find_founders(company_website)
+        founders_raw = _lookup("contact DB lookup", lookup_errors, [], apify.find_founders, company_website)
         linkedin_urls = [f["linkedin"] for f in founders_raw if f.get("linkedin")]
 
         # Step 1b: LinkedIn company page — returns full profiles directly, no enrichment needed
         if not linkedin_urls:
-            company_linkedin_url = apify.get_company_linkedin_url(company_website)
+            company_linkedin_url = _lookup("company LinkedIn lookup", lookup_errors, "",
+                                           apify.get_company_linkedin_url, company_website)
             if company_linkedin_url:
-                pre_fetched_profiles = apify.get_company_founders(company_linkedin_url)
+                pre_fetched_profiles = _lookup("LinkedIn company page scrape", lookup_errors, [],
+                                               apify.get_company_founders, company_linkedin_url)
     else:
         raise ValueError("Row has neither Company website nor Founder Linkedins — skipping")
 
@@ -140,7 +156,7 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
     if pre_fetched_profiles:
         profiles = pre_fetched_profiles
     elif linkedin_urls:
-        profiles = apify.enrich_linkedin(linkedin_urls)
+        profiles = _lookup("LinkedIn profile enrichment", lookup_errors, [], apify.enrich_linkedin, linkedin_urls)
     else:
         profiles = []
     profiles = [p for p in profiles if p.get("full_name")]
@@ -181,6 +197,7 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
         has_website=bool(company_website),
         market_status=market_status,
         has_additional_context=bool(additional_context),
+        lookup_errors=lookup_errors,
     )
     print(f"[workflow] Data availability:\n{data_availability}")
     result = score_deal(

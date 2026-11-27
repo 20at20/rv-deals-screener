@@ -108,21 +108,23 @@ def run_agent_with_web_search(
     user: str,
     model: str | None = None,
     max_tokens: int = 2048,
-    max_iterations: int = 2,
+    max_iterations: int = 3,
 ) -> str:
     """
-    Call Claude with the web_search tool enabled.
-    Handles the agentic loop: continues until Claude stops calling tools or max_iterations is reached.
+    Call Claude with the server-side web_search tool enabled.
+
+    Web search runs on Anthropic's servers inside one request, so the response never stops with
+    'tool_use'. A long search can stop with 'pause_turn' instead: we send the conversation back
+    (no extra user message) and the server resumes. max_iterations caps those resumes (lessons.md #2).
+    Only the final turn's text is returned (lessons.md #1 — paused turns hold narration fragments).
     """
     resolved_model = model or model_for("research")
     client = _get_client()
 
     web_search_tool = {"type": "web_search_20250305", "name": "web_search"}
-
     messages = [{"role": "user", "content": user}]
-    final_text = ""
 
-    for _ in range(max_iterations):
+    for attempt in range(max_iterations):
         response = _call_with_retry(
             client,
             model=resolved_model,
@@ -131,29 +133,20 @@ def run_agent_with_web_search(
             tools=[web_search_tool],
             messages=messages,
         )
-
-        if response.stop_reason != "tool_use":
-            for block in response.content:
-                if hasattr(block, "text"):
-                    final_text += block.text
+        if response.stop_reason != "pause_turn":
             break
-
-
-        # Build tool results and continue the loop
-        tool_results = []
-        for block in response.content:
-            if block.type == "tool_use":
-                # Web search results come back automatically in the next turn;
-                # we just need to pass the assistant message back.
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": "",  # server fills this in for web_search
-                })
-
+        print(f"[claude_client] Web search paused, resuming ({attempt + 1}/{max_iterations})...")
         messages.append({"role": "assistant", "content": response.content})
-        messages.append({"role": "user", "content": tool_results})
+    else:
+        print(f"[claude_client] WARNING: web search still paused after {max_iterations} resumes — no result")
+        return ""
 
+    if response.stop_reason == "max_tokens":
+        print(f"[claude_client] WARNING: web search answer hit max_tokens={max_tokens} and may be cut off")
+    elif response.stop_reason == "refusal":
+        print("[claude_client] WARNING: model refused the web search request")
+
+    final_text = "".join(block.text for block in response.content if block.type == "text")
     return strip_citation_tags(final_text).strip()
 
 

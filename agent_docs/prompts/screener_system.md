@@ -27,6 +27,7 @@ This step is about whether data is PRESENT, never whether the company is GOOD:
 - A solo founder is NOT a data gap. Do not speculate about co-founders that "may exist". Only count founders as missing if the data itself names a founder whose profile is absent or empty.
 - If "Founders with missing or empty profiles: 0" and team source is LinkedIn profiles, team data is COMPLETE — do not mention team in data_gaps. If market/product research is also "found" (or stealth), data_sufficiency = Sufficient and data_gaps = "none".
 - data_gaps must name only missing or thin inputs (e.g. "no market data", "2nd founder's profile has no work history", "team from web search, no LinkedIn").
+- If DATA AVAILABILITY lists "Lookup errors", the data may exist but could not be fetched: name the failed lookup in data_gaps (e.g. "LinkedIn lookup failed (HTTP 403)") so the analyst knows a re-run may help.
 - Sufficient: every identified founder has a work history detailed enough to place them in a Doer tier, AND market/product data is present (or the company is stealth, where market data is not expected).
 - Partial: team data exists but at least one founder's history is thin/missing, OR team came from web search only, OR market/product data is missing for a non-stealth company.
 - Insufficient: no founder can be placed in a Doer tier from the data (no profiles, empty profiles, or unverified team), OR company identity is unclear.

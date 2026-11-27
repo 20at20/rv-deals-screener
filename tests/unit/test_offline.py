@@ -126,6 +126,7 @@ def test_refiner_case_statuses(monkeypatch):
     import workflows.refine_prompts as rp
     entry = rp._changelog_entry(out["cases"], [])
     assert "sheet row 2" in entry and "— c" not in entry, "changelog must use row numbers, not company names"
+    assert "bad JSON" not in entry, "raw error text must stay out of the public changelog"
 
 
 # ── Agents (pure logic) ──────────────────────────────────────────────────────

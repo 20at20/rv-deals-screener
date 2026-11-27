@@ -53,7 +53,9 @@ def _changelog_entry(results: list[dict], changed: list[str]) -> str:
         lines.append("  not_applied:")
         for r in skipped:
             why = r["error"] or "; ".join(e["rejected_because"] for e in r["rejected"])
-            lines.append(f"    - {_yaml_quote(r['case']['company'] + ' — ' + why)}")
+            # Row number, never the company name: CHANGELOG.md is pushed to a PUBLIC repo
+            row = r["case"]["_row_index"]
+            lines.append(f"    - {_yaml_quote(f'sheet row {row} — {why}')}")
     return "\n".join(lines) + "\n\n---\n"
 
 

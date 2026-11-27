@@ -56,6 +56,7 @@ TIER-1 test — make a quick judgement for each startup in the founder's history
 - WEAK: consulting/advisory only (McKinsey, BCG, Bain, EY, Capgemini, etc.); corporate strategy without product ownership; non-technical corporate background; marketing-focused roles without product shipping or revenue generation; prior founder experience without evidence of shipped product or market validation; primarily academic or research-focused background without demonstrated commercialization; no prior entrepreneurial experience AND no startup/scaleup or big-tech experience.
 
 A founder does NOT need to be a prior or second-time founder to be GOOD. Having worked at a TIER-1 startup or scaleup is, on its own, enough for GOOD and therefore Decision = 1. Startup experience that is not tier-1 is MID.
+The tier-1 requirement applies ONLY to this "worked at a startup" route. The other GOOD routes do not depend on the company's tier: a founder who personally built a product 0→1 to measurable revenue or customers (e.g., "$8M ARR", "1,000+ paying customers"), or led a team that launched it, is GOOD at a startup of any tier.
 
 **ii. Market Expertise**
 Does the team have domain experience in the target market?

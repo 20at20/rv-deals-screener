@@ -123,6 +123,10 @@ def test_refiner_case_statuses(monkeypatch):
     assert out["cases"][0]["applied"][0]["reason"].startswith("Analyst note:")  # fallback reason
     assert out["prompts"]["market_research_system"] == prompts["market_research_system"]
 
+    import workflows.refine_prompts as rp
+    entry = rp._changelog_entry(out["cases"], [])
+    assert "sheet row 2" in entry and "— c" not in entry, "changelog must use row numbers, not company names"
+
 
 # ── Agents (pure logic) ──────────────────────────────────────────────────────
 

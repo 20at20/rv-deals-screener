@@ -9,7 +9,7 @@ Output: {"decision", "comment", "conviction", "data_sufficiency", "data_gaps"}
 
 from datetime import date
 
-from tools.claude_client import load_prompt, run_agent_json
+from tools.claude_client import load_prompt, model_for, run_agent_json
 
 # Highest conviction allowed for each data_sufficiency level (Decision 0 is exempt — see prompt).
 _CONVICTION_RANK = {"Low": 0, "Medium": 1, "High": 2}
@@ -57,7 +57,7 @@ def score_deal(
     if additional_context:
         user += f"\n\nAdditional context from analyst:\n{additional_context}"
 
-    result = run_agent_json(system=system, user=user, model="claude-sonnet-4-6")
+    result = run_agent_json(system=system, user=user, model=model_for("screener"))
 
     decision = result.get("decision")
     if decision not in (0, 1, 2, 3):

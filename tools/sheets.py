@@ -118,15 +118,25 @@ def get_screened_websites(sheet_id: str, sheet_name: str = "Sheet1") -> dict[str
 
 
 def get_feedback_rows(sheet_id: str, sheet_name: str = "Sheet1") -> list[dict]:
-    """Return rows where 'Analyst Decision' is non-empty and 'Analyst Implemented' != 'Yes'."""
-    client = _get_client()
-    sheet = client.open_by_key(sheet_id).worksheet(sheet_name)
-    all_rows = sheet.get_all_records()
-    feedback = [
-        row for row in all_rows
-        if str(row.get("Analyst Decision", "")).strip()
-        and row.get("Analyst Implemented", "").strip() != "Yes"
-    ]
+    """
+    Return rows with analyst feedback that the refiner has not processed yet, each with '_row_index'.
+
+    Feedback = 'Analyst Decision' or 'Analyst Note' is filled.
+    Processed = 'Analyst Implemented' is 'Yes' — skipped. Empty or 'No' (not implemented yet) — included.
+    """
+    ws = _get_client().open_by_key(sheet_id).worksheet(sheet_name)
+    values = ws.get_all_values()
+    if not values:
+        return []
+    headers = values[0]
+    feedback = []
+    for row_idx, raw in enumerate(values[1:], start=2):
+        row = dict(zip(headers, raw + [""] * max(0, len(headers) - len(raw))))
+        has_feedback = row.get("Analyst Decision", "").strip() or row.get("Analyst Note", "").strip()
+        processed = row.get("Analyst Implemented", "").strip().lower() == "yes"
+        if has_feedback and not processed:
+            row["_row_index"] = row_idx
+            feedback.append(row)
     print(f"[sheets] Found {len(feedback)} unprocessed feedback rows in '{sheet_name}'")
     return feedback
 

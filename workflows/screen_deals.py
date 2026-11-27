@@ -30,7 +30,7 @@ import tools.sheets as sheets
 from agents.market_researcher import has_market_data, research_market
 from agents.team_researcher import research_team
 from agents.vc_screener import score_deal
-from tools.claude_client import run_agent
+from tools.claude_client import model_for, run_agent
 
 SHEET_NAME = "Sheet1"
 
@@ -250,6 +250,7 @@ def screen_all_deals(sheet_id: str) -> None:
     Each company is processed independently — one failure never stops the loop.
     """
     print(f"[workflow] Starting screen run for sheet: {sheet_id}")
+    print(f"[workflow] Models — research: {model_for('research')}, screener: {model_for('screener')}")
     rows = sheets.get_pending_rows(sheet_id, sheet_name=SHEET_NAME)
 
     if not rows:

@@ -15,8 +15,23 @@ from pathlib import Path
 
 import anthropic
 
-DEFAULT_MODEL = "claude-haiku-4-5-20251001"
 PROMPTS_DIR = Path(__file__).parent.parent / "agent_docs" / "prompts"
+
+# One model per job. Override any of them with the env var <ROLE>_MODEL (e.g. SCREENER_MODEL).
+#   research: market/team web research + short description — high volume, simple → cheap model
+#   screener: the scoring decision — judgment-heavy
+#   refiner:  edits system prompts from analyst feedback — judgment-heavy; Haiku produced
+#             contradicting and off-target rules in testing (2026-11-27)
+MODEL_DEFAULTS = {
+    "research": "claude-haiku-4-5-20251001",
+    "screener": "claude-sonnet-4-6",
+    "refiner": "claude-sonnet-4-6",
+}
+
+
+def model_for(role: str) -> str:
+    """Resolve the model for a job role: <ROLE>_MODEL env var, else MODEL_DEFAULTS[role]."""
+    return os.environ.get(f"{role.upper()}_MODEL", "").strip() or MODEL_DEFAULTS[role]
 
 _client: anthropic.Anthropic | None = None
 
@@ -64,7 +79,7 @@ def run_agent(
     Call Claude and return the text response.
     If tools are provided (e.g. web_search), Claude may call them automatically.
     """
-    resolved_model = model or os.environ.get("SCREENER_MODEL", DEFAULT_MODEL)
+    resolved_model = model or model_for("research")
     client = _get_client()
 
     kwargs: dict = {
@@ -99,7 +114,7 @@ def run_agent_with_web_search(
     Call Claude with the web_search tool enabled.
     Handles the agentic loop: continues until Claude stops calling tools or max_iterations is reached.
     """
-    resolved_model = model or os.environ.get("SCREENER_MODEL", DEFAULT_MODEL)
+    resolved_model = model or model_for("research")
     client = _get_client()
 
     web_search_tool = {"type": "web_search_20250305", "name": "web_search"}

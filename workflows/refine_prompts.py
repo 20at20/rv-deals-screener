@@ -22,6 +22,9 @@ from tools.claude_client import load_prompt, model_for
 
 SHEET_NAME = "Sheet1"
 MIN_FEEDBACK_ROWS = 1
+# Which 'Analyst Implemented' values the refiner processes. Currently only rows the analyst marked
+# "No" (reviewed, not implemented yet); blank rows are ignored. Add "" to include blank rows too.
+FEEDBACK_STATUSES = ("no",)
 AI_COMMENT_CHARS = 800  # enough context for the refiner to see which rule the AI applied
 
 PROMPT_FILES = {
@@ -66,7 +69,7 @@ def run_refinement(sheet_id: str) -> None:
     print(f"[refine_prompts] Starting refinement run for sheet: {sheet_id} (model: {model_for('refiner')})")
 
     # ── 1. Collect unprocessed feedback ──────────────────────────────────────
-    feedback_rows = sheets.get_feedback_rows(sheet_id, sheet_name=SHEET_NAME)
+    feedback_rows = sheets.get_feedback_rows(sheet_id, sheet_name=SHEET_NAME, implemented_values=FEEDBACK_STATUSES)
     if len(feedback_rows) < MIN_FEEDBACK_ROWS:
         print(f"[refine_prompts] Not enough feedback yet ({len(feedback_rows)}/{MIN_FEEDBACK_ROWS} required). Stopping.")
         return

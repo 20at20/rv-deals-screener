@@ -117,12 +117,17 @@ def get_screened_websites(sheet_id: str, sheet_name: str = "Sheet1") -> dict[str
     return screened
 
 
-def get_feedback_rows(sheet_id: str, sheet_name: str = "Sheet1") -> list[dict]:
+def get_feedback_rows(
+    sheet_id: str,
+    sheet_name: str = "Sheet1",
+    implemented_values: tuple[str, ...] = ("", "no"),
+) -> list[dict]:
     """
-    Return rows with analyst feedback that the refiner has not processed yet, each with '_row_index'.
+    Return rows with analyst feedback to process, each with '_row_index'.
 
     Feedback = 'Analyst Decision' or 'Analyst Note' is filled.
-    Processed = 'Analyst Implemented' is 'Yes' — skipped. Empty or 'No' (not implemented yet) — included.
+    implemented_values = which 'Analyst Implemented' values to include (lowercase; "" = blank).
+    'Yes' means already implemented and should never be listed here.
     """
     ws = _get_client().open_by_key(sheet_id).worksheet(sheet_name)
     values = ws.get_all_values()
@@ -133,11 +138,11 @@ def get_feedback_rows(sheet_id: str, sheet_name: str = "Sheet1") -> list[dict]:
     for row_idx, raw in enumerate(values[1:], start=2):
         row = dict(zip(headers, raw + [""] * max(0, len(headers) - len(raw))))
         has_feedback = row.get("Analyst Decision", "").strip() or row.get("Analyst Note", "").strip()
-        processed = row.get("Analyst Implemented", "").strip().lower() == "yes"
-        if has_feedback and not processed:
+        status = row.get("Analyst Implemented", "").strip().lower()
+        if has_feedback and status in implemented_values:
             row["_row_index"] = row_idx
             feedback.append(row)
-    print(f"[sheets] Found {len(feedback)} unprocessed feedback rows in '{sheet_name}'")
+    print(f"[sheets] Found {len(feedback)} feedback rows with 'Analyst Implemented' in {implemented_values} in '{sheet_name}'")
     return feedback
 
 

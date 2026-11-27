@@ -84,3 +84,21 @@ Each entry is a YAML block: date, case count, and per-file description of what c
 2026-04-29 17:17 UTC | 13 cases | screener_system.md, market_research_system.md, team_research_system.md
 2026-05-07 14:35 UTC | 17 cases | screener_system.md, market_research_system.md, team_research_system.md
 2026-05-07 14:57 UTC | 8 cases | screener_system.md, market_research_system.md, team_research_system.md
+
+- date: 2026-11-27 18:27 UTC
+  cases: 6
+  changes:
+    screener_system.md:
+      - "Analyst notes that any founding experience is a plus; this ensures prior founder history without a confirmed outcome still provides an upward nudge within MID rather than being treated as neutral or negative."
+      - "Analyst rates Stripe experience as mid-high and treats it together with any founding experience as sufficient for Decision = 2; this ensures the combination of a tier-1 role plus prior founding history is explicitly recognized as a Decision = 2 signal even when neither alone reaches GOOD."
+      - "AI applied Disqualifier #8 too aggressively when partial founder signals existed on the website; reinforcing that partial website data should lead to an attempt at assessment rather than immediate disqualification."
+      - "Reinforces the rule against generic early-stage risks after the AI listed non-company-specific risks such as 'no shipped product' and 'lack of early validation'."
+      - "Aligns screener comment guidance with analyst feedback: use full LinkedIn role detail in team assessment and limit stealth market commentary to a low-conviction brief note."
+    team_research_system.md:
+      - "The AI returned Disqualifier #8 without checking the company website, where the founders were listed; this fix ensures the website is always tried as a primary fallback source for founder identification."
+      - "Analyst flagged that the website should be used as a fallback (plan C) for founder info — expanding the website-crawling instruction to include subpages and supplementary sources before giving up."
+      - "Addresses analyst request to include each experience description from LinkedIn as valuable data for the screener."
+    market_research_system.md:
+      - "Fixes hallucinated market data: AI fabricated PE/VC screening TAM instead of researching the actual market category stated in the LinkedIn profile (Embodied AI / Robotics / B2C)."
+
+---

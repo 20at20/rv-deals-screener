@@ -63,5 +63,9 @@ Each entry: what went wrong → rule that prevents it from happening again.
 **What went wrong:** Full-prompt rewrites by Haiku accumulated contradicting rules and would exceed the output limit as prompts grew. In testing, Haiku also turned vague notes ("not our market") into invented geography rules.
 **Rule:** The refiner proposes find-and-replace edits; `tools/prompt_edits.py` rejects edits that don't match exactly once or that reduce the count of a required marker. Run it on `REFINER_MODEL` (Sonnet-class). Vague notes → no edit. Test any refiner change with a dry run on real feedback rows before letting it push.
 
+### 14. Sheet columns hold free text — validate before using a cell as a key or an input
+**What went wrong:** The duplicate check keyed on the raw "Company website" cell. Analysts type notes there ("Stealth mode", a company name), so after one "Stealth mode" row was screened, every other one would have been marked Duplicate, and market research ran on the literal words.
+**Rule:** Before using a sheet cell as an identifier or API input, check its format (`sheets.looks_like_website`). Treat anything else as a note for the AI, never as a key. Grep the live sheet for unexpected values in a column before writing logic that depends on it.
+
 ---
-*Last updated: 2026-11-27*
+*Last updated: 2026-12-07*

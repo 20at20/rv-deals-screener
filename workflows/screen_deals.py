@@ -36,9 +36,12 @@ SHEET_NAME = "Sheet1"
 
 
 def _parse_linkedin_urls(raw: str) -> list[str]:
-    """Extract valid LinkedIn URLs from a string; splits on comma, semicolon, newline, or whitespace."""
+    """
+    Extract valid LinkedIn URLs from a string; splits on comma, semicolon, newline, or whitespace.
+    Strips quotes/brackets around each URL: copying a multi-line cell in Google Sheets wraps it in "...".
+    """
     urls = [
-        re.sub(r"[\u200B-\u200D\uFEFF\u2060]", "", u).strip()
+        re.sub(r"[\u200B-\u200D\uFEFF\u2060]", "", u).strip().strip("\"'\u201C\u201D\u2018\u2019\u00AB\u00BB<>()[]")
         for u in re.split(r"[,;\n\r\s]+", raw)
     ]
     return [u for u in urls if re.match(r"^https?://.+", u, re.IGNORECASE)]

@@ -244,3 +244,21 @@ def test_stealth_note_skips_market_research_and_is_reported(monkeypatch):
                                    "Founder Linkedins": "https://www.linkedin.com/in/someone/"})
     assert "market" not in calls, "no market research on the words 'Stealth mode'"
     assert "stealth company" in calls["facts"] and "'Stealth mode'" in calls["facts"]
+
+
+# ── Founder LinkedIn URL parsing ─────────────────────────────────────────────
+
+_A = "https://www.linkedin.com/in/mattias-akke/"
+_B = "https://www.linkedin.com/in/linusvonekensteen/"
+
+@pytest.mark.parametrize("cell", [
+    f"{_A}\n{_B}",                 # two lines in one cell
+    f'"{_A}\n{_B}"',               # copied multi-line cell: Sheets wraps it in quotes
+    f"“{_A}\n{_B}”",               # smart quotes
+    f"{_A}, {_B}",                 # comma
+    f"{_A};{_B}",                  # semicolon
+    f"({_A}) [{_B}]",              # brackets
+    f"​{_A} ​{_B}",      # zero-width spaces from copy-paste
+])
+def test_parse_linkedin_urls_formats(cell):
+    assert screen._parse_linkedin_urls(cell) == [_A, _B]

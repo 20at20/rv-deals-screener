@@ -206,3 +206,41 @@ def test_server_auth_and_single_job(monkeypatch):
             break
         time.sleep(0.02)
     assert client.post("/refine", headers=ok).status_code == 202
+
+
+# ── Non-URL text in the "Company website" column ─────────────────────────────
+
+@pytest.mark.parametrize("value, is_site", [
+    ("https://www.pedlar.de/", True), ("tower.dev", True), ("http://app.foo.io:8080/x?y=1", True),
+    ("Stealth mode", False), ("Bodiam", False), ("", False), ("Acme Inc. (see deck)", False),
+])
+def test_looks_like_website(value, is_site):
+    assert sheets.looks_like_website(value) is is_site
+
+
+def test_stealth_note_rows_are_never_deduplicated(monkeypatch):
+    rows = [{"_row_index": i, "Company website": "Stealth mode",
+             "Founder Linkedins": f"https://www.linkedin.com/in/person{i}/"} for i in range(3, 12)]
+    processed, writes = [], []
+    monkeypatch.setattr(screen.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sheets, "get_pending_rows", lambda *a, **k: rows)
+    monkeypatch.setattr(sheets, "get_screened_websites", lambda *a, **k: {})
+    monkeypatch.setattr(sheets, "update_row", lambda **kw: writes.append(kw["updates"]))
+    monkeypatch.setattr(screen, "process_one_deal", lambda sid, row: processed.append(row["_row_index"]) or 2)
+    screen.screen_all_deals("id")
+    assert processed == list(range(3, 12)), "every stealth row must be screened"
+    assert not any(u.get("Make analysis") == "Duplicate" for u in writes)
+
+
+def test_stealth_note_skips_market_research_and_is_reported(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(screen, "research_market", lambda t: calls.setdefault("market", t) or "x")
+    monkeypatch.setattr(screen, "research_team", lambda t: calls.setdefault("team", t) or "## TEAM RESEARCH\nx")
+    monkeypatch.setattr(apify, "enrich_linkedin", lambda urls: [{"full_name": "J V", "experiences": [{"title": "CTO", "company": "X"}]}])
+    monkeypatch.setattr(screen, "score_deal", lambda **kw: calls.setdefault("facts", kw["data_availability"]) and {"decision": 2, "comment": "c"})
+    monkeypatch.setattr(screen, "run_agent", lambda **kw: "desc")
+    monkeypatch.setattr(sheets, "update_row", lambda **kw: None)
+    screen.process_one_deal("id", {"_row_index": 3, "Company website": "Stealth mode",
+                                   "Founder Linkedins": "https://www.linkedin.com/in/someone/"})
+    assert "market" not in calls, "no market research on the words 'Stealth mode'"
+    assert "stealth company" in calls["facts"] and "'Stealth mode'" in calls["facts"]

@@ -92,6 +92,22 @@ def normalize_domain(website: str) -> str:
     return domain.removeprefix("www.")
 
 
+_WEBSITE_RE = re.compile(r"^(https?://)?(www\.)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/\S*)?$", re.IGNORECASE)
+
+
+def looks_like_website(value: str) -> bool:
+    """
+    True if value is a URL or bare domain ('https://x.ai/', 'tower.dev').
+    False for notes analysts type into the website column ('Stealth mode', a company name, multi-line text).
+    """
+    return bool(_WEBSITE_RE.match(value.strip()))
+
+
+def dedupe_key(website: str) -> str:
+    """Domain used for duplicate detection, or '' if the cell is not a real website (never dedupe on notes)."""
+    return normalize_domain(website) if looks_like_website(website) else ""
+
+
 def get_screened_websites(sheet_id: str, sheet_name: str = "Sheet1") -> dict[str, tuple[int, str]]:
     """
     Return {normalized_domain: (row_index, priority)} for every row that already has a Priority.
@@ -110,7 +126,7 @@ def get_screened_websites(sheet_id: str, sheet_name: str = "Sheet1") -> dict[str
 
     screened: dict[str, tuple[int, str]] = {}
     for i in range(1, len(websites)):  # index 0 is the header
-        domain = normalize_domain(websites[i])
+        domain = dedupe_key(websites[i])
         priority = priorities[i].strip() if i < len(priorities) else ""
         if domain and priority and domain not in screened:
             screened[domain] = (i + 1, priority)  # i=1 is sheet row 2

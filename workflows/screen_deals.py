@@ -99,6 +99,7 @@ def _data_availability(
     market_status: str,
     has_additional_context: bool,
     lookup_errors: list[str] | None = None,
+    website_note: str = "",
 ) -> str:
     """Factual summary of what data the pipeline collected — the screener judges data sufficiency from it."""
     lines = [f"- Team data source: {team_source}"]
@@ -111,7 +112,12 @@ def _data_availability(
         lines.append(f"- Profiles with work history: {with_history} of {len(profiles)}")
         missing = max(founder_urls_found - len(profiles), 0) + (len(profiles) - with_history)
         lines.append(f"- Founders with missing or empty profiles: {missing}")
-    lines.append(f"- Company website: {'provided' if has_website else 'not provided'}")
+    if has_website:
+        lines.append("- Company website: provided")
+    elif website_note:
+        lines.append(f"- Company website: not provided (the field contains the text {website_note[:80]!r})")
+    else:
+        lines.append("- Company website: not provided")
     lines.append(f"- Market/product research: {market_status}")
     lines.append(f"- Analyst additional context: {'provided' if has_additional_context else 'none'}")
     if lookup_errors:
@@ -121,11 +127,18 @@ def _data_availability(
 
 def process_one_deal(sheet_id: str, row: dict) -> int:
     """Screen one row and write results to the sheet. Returns the Priority decision."""
-    company_website = (row.get("Company website") or "").strip()
+    website_cell = (row.get("Company website") or "").strip()
     founder_linkedin_raw = (row.get("Founder Linkedins") or "").strip()
     additional_context = (row.get("Additional context") or "").strip()
 
-    print(f"\n[workflow] Processing: {company_website or founder_linkedin_raw or '(empty row)'}")
+    # Analysts sometimes type a note instead of a URL ("Stealth mode", a company name).
+    # Only a real website is used as a website (Apify domain lookup, market research target, dedupe);
+    # anything else is kept as a note.
+    company_website = website_cell if sheets.looks_like_website(website_cell) else ""
+    website_note = "" if company_website else website_cell
+    note_says_stealth = "stealth" in website_note.lower()
+
+    print(f"\n[workflow] Processing: {website_cell or founder_linkedin_raw or '(empty row)'}")
 
     # ── 1. Collect founder profiles ───────────────────────────────────────
     linkedin_urls: list[str] = []
@@ -149,8 +162,11 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
             if company_linkedin_url:
                 pre_fetched_profiles = _lookup("LinkedIn company page scrape", lookup_errors, [],
                                                apify.get_company_founders, company_linkedin_url)
+    elif website_note and not note_says_stealth:
+        # Only a company name, no URL: Apify needs a domain, so go straight to web research below
+        match_col, match_val = "Company website", website_note
     else:
-        raise ValueError("Row has neither Company website nor Founder Linkedins — skipping")
+        raise ValueError("Row has no Founder Linkedins and no usable Company website/name — skipping")
 
     # ── 2. Enrich or use pre-fetched profiles ─────────────────────────────
     if pre_fetched_profiles:
@@ -171,18 +187,19 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
         team_data = linkedin_team_data
         team_source = "LinkedIn profiles"
     else:
-        team_data = research_team(company_website or founder_linkedin_raw)
+        team_data = research_team(company_website or founder_linkedin_raw or website_note)
         team_source = "web search only (no LinkedIn profiles retrieved)"
 
     # ── 4. Research market + product/competition ─────────────────────────
-    is_stealth = any(
+    is_stealth = note_says_stealth or any(
         phrase in team_data.lower()
         for phrase in ("stealth startup", "stealth company", "stealth mode")
     )
-    market_data = research_market(company_website) if (company_website and not is_stealth) else ""
+    market_target = company_website or website_note  # a company name is still researchable
+    market_data = research_market(market_target) if (market_target and not is_stealth) else ""
     if is_stealth:
         market_status = "skipped — stealth company (not expected)"
-    elif not company_website:
+    elif not market_target:
         market_status = "skipped — no company website"
     elif has_market_data(market_data):
         market_status = "found"
@@ -198,6 +215,7 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
         market_status=market_status,
         has_additional_context=bool(additional_context),
         lookup_errors=lookup_errors,
+        website_note=website_note,
     )
     print(f"[workflow] Data availability:\n{data_availability}")
     result = score_deal(
@@ -211,7 +229,7 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
     context_for_description = market_data if has_market_data(market_data) else team_data[:800]
     short_description = run_agent(
         system="Write one sentence describing what this company does as a clear business idea. Be specific and laconic — no jargon, no filler words. Output only the sentence, nothing else.",
-        user=f"Company: {company_website}\n\n{context_for_description}",
+        user=f"Company: {company_website or website_note}\n\n{context_for_description}",
         max_tokens=80,
     )
 
@@ -281,7 +299,7 @@ def screen_all_deals(sheet_id: str) -> None:
     previous_ran = False
     for row in rows:
         company = row.get("Company website") or row.get("Founder Linkedins") or "unknown"
-        domain = sheets.normalize_domain(row.get("Company website") or "")
+        domain = sheets.dedupe_key(row.get("Company website") or "")
 
         # ── Duplicate check (before any paid API call) ───────────────────
         if domain in screened and screened[domain][0] != row.get("_row_index"):

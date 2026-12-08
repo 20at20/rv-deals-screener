@@ -26,7 +26,7 @@ def research_market(company_website: str) -> str:
     print(f"[market_researcher] Researching market for: {company_website}")
     system = load_prompt("market_research_system.md")
     user = f"Research market and product for this company: {company_website}"
-    result = run_agent_with_web_search(system=system, user=user, max_tokens=1500)
+    result = run_agent_with_web_search(system=system, user=user)
 
     # Strip narration preamble — slicing is more reliable than prompt instructions (lessons.md #7).
     # Try the normal section header first; fall back to the skip message.

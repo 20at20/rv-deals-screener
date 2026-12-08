@@ -13,6 +13,9 @@ If a LinkedIn profile URL is provided instead of a company website, identify the
 If skipping, or if the company cannot be identified, respond with exactly:
 "Market data cannot be reliably determined from available information. Screener should evaluate team only."
 
+## SEARCH BUDGET
+You have at most 3 web searches. Plan them: one to confirm what the company does (its website), one for market size of the category, one for competitors. Combine queries where you can.
+
 ## WHAT TO RESEARCH
 
 First verify the company's actual product and target customer from the company website (or founder sources). Research the market the company ACTUALLY operates in — not an inferred or assumed category.

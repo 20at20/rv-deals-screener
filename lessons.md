@@ -67,5 +67,9 @@ Each entry: what went wrong → rule that prevents it from happening again.
 **What went wrong:** The duplicate check keyed on the raw "Company website" cell. Analysts type notes there ("Stealth mode", a company name), so after one "Stealth mode" row was screened, every other one would have been marked Duplicate, and market research ran on the literal words.
 **Rule:** Before using a sheet cell as an identifier or API input, check its format (`sheets.looks_like_website`). Treat anything else as a note for the AI, never as a key. Grep the live sheet for unexpected values in a column before writing logic that depends on it.
 
+### 15. Test a new tool version under the real limits before switching
+**What went wrong:** Moving research to Haiku 5.5 with the newer web search tool (`web_search_20260318`, dynamic filtering) and `max_uses=3`: the tool ran all 3 searches in parallel inside a code container, re-ran the code, hit the cap and the agent wrote "my searches failed" into the market data. The basic `web_search_20250305` with the same cap returned good results at the same cost.
+**Rule:** When changing model or tool version, run a live A/B on the same input with the production limits (max_uses, max_tokens) and read the output text, not just the cost. A newer tool version is not automatically better under tight caps.
+
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-08*

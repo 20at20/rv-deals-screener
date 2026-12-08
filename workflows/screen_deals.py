@@ -245,7 +245,8 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
     short_description = run_agent(
         system="Write one sentence describing what this company does as a clear business idea. Be specific and laconic — no jargon, no filler words. Output only the sentence, nothing else.",
         user=f"Company: {company_website or website_note}\n\n{context_for_description}",
-        max_tokens=80,
+        max_tokens=1024,  # Haiku 5.5 thinks first and thinking counts here; the sentence itself is ~30 tokens
+        effort="low",
     )
 
     # ── 7. Write back ─────────────────────────────────────────────────────

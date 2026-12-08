@@ -308,3 +308,23 @@ _B = "https://www.linkedin.com/in/linusvonekensteen/"
 ])
 def test_parse_linkedin_urls_formats(cell):
     assert screen._parse_linkedin_urls(cell) == [_A, _B]
+
+
+# ── Web search: search cap and container reuse on pause_turn ─────────────────
+
+def test_web_search_caps_searches_and_reuses_container(monkeypatch):
+    import types
+    import tools.claude_client as cc
+    calls = []
+    text = types.SimpleNamespace(type="text", text="## MARKET\nMarket: X.")
+    replies = [
+        types.SimpleNamespace(stop_reason="pause_turn", content=[], container=types.SimpleNamespace(id="cnt_1")),
+        types.SimpleNamespace(stop_reason="end_turn", content=[text], container=None),
+    ]
+    monkeypatch.setattr(cc, "_get_client", lambda: None)
+    monkeypatch.setattr(cc, "_call_with_retry", lambda client, **kw: calls.append(kw) or replies[len(calls) - 1])
+    out = cc.run_agent_with_web_search(system="s", user="u", max_searches=3)
+    assert out == "## MARKET\nMarket: X."
+    assert calls[0]["tools"][0]["max_uses"] == 3
+    assert "container" not in calls[0]
+    assert calls[1]["container"] == "cnt_1", "a resumed turn must reuse the dynamic-filtering container"

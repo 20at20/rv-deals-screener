@@ -18,13 +18,14 @@ import anthropic
 PROMPTS_DIR = Path(__file__).parent.parent / "agent_docs" / "prompts"
 
 # One model per job. Override any of them with the env var <ROLE>_MODEL (e.g. SCREENER_MODEL).
-#   research: market/team web research + short description — high volume, simple → cheap model
+#   research: market/team web research + short description — high volume, simple → cheap model.
+#             Haiku 5.5 is 10x cheaper than Haiku 4.5 and thinks by default (thinking counts toward max_tokens).
 #   screener: the scoring decision — judgment-heavy → most capable Opus (low volume: one call per deal).
 #             Opus 5.5 always thinks; thinking counts toward max_tokens, so callers give it room.
 #   refiner:  edits system prompts from analyst feedback — judgment-heavy; Haiku produced
 #             contradicting and off-target rules in testing (2026-11-27)
 MODEL_DEFAULTS = {
-    "research": "claude-haiku-4-5-20251001",
+    "research": "claude-haiku-5-5",
     "screener": "claude-opus-5-5",
     "refiner": "claude-sonnet-4-6",
 }
@@ -112,8 +113,9 @@ def run_agent_with_web_search(
     system: str,
     user: str,
     model: str | None = None,
-    max_tokens: int = 2048,
+    max_tokens: int = 8000,
     max_iterations: int = 3,
+    max_searches: int = 3,
 ) -> str:
     """
     Call Claude with the server-side web_search tool enabled.
@@ -122,14 +124,22 @@ def run_agent_with_web_search(
     'tool_use'. A long search can stop with 'pause_turn' instead: we send the conversation back
     (no extra user message) and the server resumes. max_iterations caps those resumes (lessons.md #2).
     Only the final turn's text is returned (lessons.md #1 — paused turns hold narration fragments).
+
+    max_searches caps searches per request (max_uses): each search costs $0.01 plus the result tokens.
+    If a response carries a container (code-execution-backed tools), a resumed turn reuses its id.
     """
     resolved_model = model or model_for("research")
     client = _get_client()
 
-    web_search_tool = {"type": "web_search_20250305", "name": "web_search"}
+    # Basic web search on purpose: the newer dynamic-filtering versions (_20260209+) run several
+    # searches at once inside a code container and, with max_uses=3, burned the budget and
+    # reported "search failed" (tested 2026-12-08, lessons.md #15).
+    web_search_tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": max_searches}
     messages = [{"role": "user", "content": user}]
 
+    container_id = None
     for attempt in range(max_iterations):
+        extra = {"container": container_id} if container_id else {}
         response = _call_with_retry(
             client,
             model=resolved_model,
@@ -137,7 +147,11 @@ def run_agent_with_web_search(
             system=system,
             tools=[web_search_tool],
             messages=messages,
+            **extra,
         )
+        container = getattr(response, "container", None)
+        if container is not None and getattr(container, "id", None):
+            container_id = container.id  # keep the last id seen; a later response may omit it
         if response.stop_reason != "pause_turn":
             break
         print(f"[claude_client] Web search paused, resuming ({attempt + 1}/{max_iterations})...")

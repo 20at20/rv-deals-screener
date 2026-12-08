@@ -19,12 +19,13 @@ PROMPTS_DIR = Path(__file__).parent.parent / "agent_docs" / "prompts"
 
 # One model per job. Override any of them with the env var <ROLE>_MODEL (e.g. SCREENER_MODEL).
 #   research: market/team web research + short description — high volume, simple → cheap model
-#   screener: the scoring decision — judgment-heavy
+#   screener: the scoring decision — judgment-heavy → most capable Opus (low volume: one call per deal).
+#             Opus 5.5 always thinks; thinking counts toward max_tokens, so callers give it room.
 #   refiner:  edits system prompts from analyst feedback — judgment-heavy; Haiku produced
 #             contradicting and off-target rules in testing (2026-11-27)
 MODEL_DEFAULTS = {
     "research": "claude-haiku-4-5-20251001",
-    "screener": "claude-sonnet-4-6",
+    "screener": "claude-opus-5-5",
     "refiner": "claude-sonnet-4-6",
 }
 
@@ -74,9 +75,11 @@ def run_agent(
     tools: list | None = None,
     model: str | None = None,
     max_tokens: int = 2048,
+    effort: str | None = None,
 ) -> str:
     """
     Call Claude and return the text response.
+    effort: "low" | "medium" | "high" | "xhigh" | "max" — reasoning depth on models that support it.
     If tools are provided (e.g. web_search), Claude may call them automatically.
     """
     resolved_model = model or model_for("research")
@@ -91,6 +94,8 @@ def run_agent(
 
     if tools:
         kwargs["tools"] = tools
+    if effort:
+        kwargs["output_config"] = {"effort": effort}
 
     response = _call_with_retry(client, **kwargs)
 
@@ -165,13 +170,14 @@ def run_agent_json(
     user: str,
     model: str | None = None,
     max_tokens: int = 2048,
+    effort: str | None = None,
 ) -> dict:
     """
     Call Claude and parse the response as JSON.
     Claude is instructed to respond with a JSON object only.
     """
     json_instruction = "\n\nIMPORTANT: Respond with a valid JSON object only. No markdown, no explanation outside the JSON."
-    text = run_agent(system + json_instruction, user, model=model, max_tokens=max_tokens)
+    text = run_agent(system + json_instruction, user, model=model, max_tokens=max_tokens, effort=effort)
 
     # Strip markdown code fences if present
     text = re.sub(r"^```(?:json)?\s*", "", text.strip())

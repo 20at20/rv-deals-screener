@@ -57,7 +57,8 @@ def score_deal(
     if additional_context:
         user += f"\n\nAdditional context from analyst:\n{additional_context}"
 
-    result = run_agent_json(system=system, user=user, model=model_for("screener"))
+    # Opus thinks before answering and thinking counts toward max_tokens: 2048 could cut the JSON off.
+    result = run_agent_json(system=system, user=user, model=model_for("screener"), max_tokens=16000, effort="high")
 
     decision = result.get("decision")
     if decision not in (0, 1, 2, 3):

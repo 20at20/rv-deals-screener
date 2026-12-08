@@ -73,7 +73,7 @@ GITHUB_REPO=owner/repo    # optional
 
 # Optional model overrides (defaults in tools/claude_client.py MODEL_DEFAULTS)
 RESEARCH_MODEL=claude-haiku-4-5-20251001   # market/team web research, short description
-SCREENER_MODEL=claude-sonnet-4-6           # the Priority decision
+SCREENER_MODEL=claude-opus-5-5             # the Priority decision
 REFINER_MODEL=claude-sonnet-4-6            # prompt refiner
 ```
 

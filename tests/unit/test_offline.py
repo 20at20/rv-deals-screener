@@ -43,7 +43,7 @@ def test_model_for_env_override(monkeypatch):
     monkeypatch.setenv("SCREENER_MODEL", "claude-test")
     assert model_for("screener") == "claude-test"
     monkeypatch.setenv("SCREENER_MODEL", "  ")
-    assert model_for("screener") == "claude-sonnet-4-6"
+    assert model_for("screener") == "claude-opus-5-5"
 
 
 def test_apify_http_error_raises(monkeypatch):

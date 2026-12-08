@@ -25,7 +25,8 @@ Return a JSON object with exactly these fields, produced in this order:
 This step is about whether data is PRESENT, never whether the company is GOOD:
 - Do NOT list quality judgments as gaps (e.g. "consulting-only background", "no shipped product", "differentiation unclear", "crowded market"). Those belong in the decision and comment.
 - A solo founder is NOT a data gap. Do not speculate about co-founders that "may exist". Only count founders as missing if the data itself names a founder whose profile is absent or empty.
-- If "Founders with missing or empty profiles: 0" and team source is LinkedIn profiles, team data is COMPLETE — do not mention team in data_gaps. If market/product research is also "found" (or stealth), data_sufficiency = Sufficient and data_gaps = "none".
+- A missing or empty "Public Footprint" is NOT a data gap.
+- If "Founders with missing or empty profiles: 0" and team source includes LinkedIn profiles, team data is COMPLETE — do not mention team in data_gaps. If market/product research is also "found" (or stealth), data_sufficiency = Sufficient and data_gaps = "none".
 - data_gaps must name only missing or thin inputs (e.g. "no market data", "2nd founder's profile has no work history", "team from web search, no LinkedIn").
 - If DATA AVAILABILITY lists "Lookup errors", the data may exist but could not be fetched: name the failed lookup in data_gaps (e.g. "LinkedIn lookup failed (HTTP 403)") so the analyst knows a re-run may help.
 - Sufficient: every identified founder has a work history detailed enough to place them in a Doer tier, AND market/product data is present (or the company is stealth, where market data is not expected).
@@ -61,6 +62,9 @@ The tier-1 requirement applies ONLY to this "worked at a startup" route. The oth
 **ii. Market Expertise**
 Does the team have domain experience in the target market?
 STRONG when a founder has several years (roughly 3+) working directly in the startup's target industry or on the same customer problem (e.g., a supply-chain product manager at SAP building supply-chain software). Seniority or builder history is NOT required for STRONG expertise — that is what the Doer tier measures.
+
+**iii. Public Footprint (supporting evidence only)**
+Team data may include a "Public Footprint" section from web search: interviews in trade publications, founder-authored articles or Substack posts, conference talks, and projects that credit the founder's work. Use it ONLY to support judgements made from the career history: it can confirm Market Expertise (e.g. years of talks or articles on the target industry), confirm the scope of a role, or inform the tier-1 judgement ("Additional Findings" on an employer's scale). It can NOT on its own raise a founder's Doer tier or produce Decision = 1. No public footprint is NOT a negative signal. Mention a footprint item in the comment only when it affected your assessment.
 
 ### 2. MARKET OPPORTUNITY (20% weight)
 

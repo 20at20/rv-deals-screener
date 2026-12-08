@@ -235,7 +235,7 @@ def test_stealth_note_rows_are_never_deduplicated(monkeypatch):
 def test_stealth_note_skips_market_research_and_is_reported(monkeypatch):
     calls = {}
     monkeypatch.setattr(screen, "research_market", lambda t: calls.setdefault("market", t) or "x")
-    monkeypatch.setattr(screen, "research_team", lambda t: calls.setdefault("team", t) or "## TEAM RESEARCH\nx")
+    monkeypatch.setattr(screen, "research_team", lambda t, **kw: calls.setdefault("team", t) or "## TEAM RESEARCH\nx")
     monkeypatch.setattr(apify, "enrich_linkedin", lambda urls: [{"full_name": "J V", "experiences": [{"title": "CTO", "company": "X"}]}])
     monkeypatch.setattr(screen, "score_deal", lambda **kw: calls.setdefault("facts", kw["data_availability"]) and {"decision": 2, "comment": "c"})
     monkeypatch.setattr(screen, "run_agent", lambda **kw: "desc")
@@ -244,6 +244,52 @@ def test_stealth_note_skips_market_research_and_is_reported(monkeypatch):
                                    "Founder Linkedins": "https://www.linkedin.com/in/someone/"})
     assert "market" not in calls, "no market research on the words 'Stealth mode'"
     assert "stealth company" in calls["facts"] and "'Stealth mode'" in calls["facts"]
+
+
+# ── Team web search runs for every deal ──────────────────────────────────────
+
+_PROFILE = {"full_name": "J V", "experiences": [{"title": "CTO", "company": "X"}]}
+
+
+def _run_linkedin_deal(monkeypatch, research_team):
+    """Run one deal that has a LinkedIn profile; return (screener kwargs, sheet updates, market target)."""
+    seen = {}
+    monkeypatch.setattr(screen, "research_team", research_team)
+    monkeypatch.setattr(screen, "research_market", lambda t: seen.setdefault("market", t) or "## MARKET\nMarket: X. $1B (2025).")
+    monkeypatch.setattr(apify, "enrich_linkedin", lambda urls: [_PROFILE])
+    monkeypatch.setattr(screen, "score_deal", lambda **kw: seen.setdefault("score", kw) and {"decision": 2, "comment": "c"})
+    monkeypatch.setattr(screen, "run_agent", lambda **kw: "desc")
+    monkeypatch.setattr(sheets, "update_row", lambda **kw: seen.setdefault("updates", kw["updates"]))
+    screen.process_one_deal("id", {"_row_index": 3, "Company website": "https://acme.io",
+                                   "Founder Linkedins": "https://www.linkedin.com/in/someone/"})
+    return seen
+
+
+def test_web_search_runs_with_linkedin_and_builds_on_profiles(monkeypatch):
+    calls = {}
+    def fake(target, linkedin_profiles=""):
+        calls["target"], calls["profiles"] = target, linkedin_profiles
+        return "## TEAM RESEARCH\n**Public Footprint**\n- Talk: X"
+    seen = _run_linkedin_deal(monkeypatch, fake)
+    assert "FOUNDER: J V" in calls["profiles"], "LinkedIn profiles must be passed to the web search agent"
+    team = seen["score"]["team_data"]
+    assert team.startswith("FOUNDER: J V") and "Public Footprint" in team
+    assert "LinkedIn profiles + web search" in seen["score"]["data_availability"]
+    assert "Founders with missing or empty profiles: 0" in seen["score"]["data_availability"]
+    assert seen["updates"]["Team data"] == team
+
+
+def test_web_search_failure_keeps_linkedin_deal(monkeypatch):
+    def boom(target, linkedin_profiles=""):
+        raise RuntimeError("api down")
+    seen = _run_linkedin_deal(monkeypatch, boom)
+    assert seen["score"]["team_data"].startswith("FOUNDER: J V")
+    assert "founder web search failed: RuntimeError" in seen["score"]["data_availability"]
+
+
+def test_stealth_word_in_web_footprint_does_not_skip_market(monkeypatch):
+    seen = _run_linkedin_deal(monkeypatch, lambda t, linkedin_profiles="": "## TEAM RESEARCH\nHe once advised a stealth startup.")
+    assert seen.get("market") == "https://acme.io"
 
 
 # ── Founder LinkedIn URL parsing ─────────────────────────────────────────────

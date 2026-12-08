@@ -4,6 +4,18 @@ Each entry is a YAML block: date, case count, and per-file description of what c
 
 ---
 
+- date: 2026-12-08
+  cases: manual (analyst idea)
+  changes:
+    team_research_system.md:
+      - "Team web search now runs for every deal. New Mode B: when LinkedIn profiles are passed in, they are the primary source and the search adds only a Public Footprint (trade-press interviews, founder-authored articles/Substack, conference talks, projects crediting the founder) and Additional Findings not on LinkedIn"
+      - "Public Footprint section also added to Mode A (no LinkedIn); same-person check, max 3 items per founder, no directories/press releases"
+      - "Domain Expertise Summary: removed policy/government-relations wording left by an earlier refinement (it applied to every company)"
+    screener_system.md:
+      - "New TEAM factor iii. Public Footprint: supporting evidence only — can confirm Market Expertise, role scope or tier-1 judgement; cannot alone raise a Doer tier or give Decision = 1; no footprint is not a negative and not a data gap"
+
+---
+
 - date: 2026-11-26
   cases: manual (user feedback round)
   changes:

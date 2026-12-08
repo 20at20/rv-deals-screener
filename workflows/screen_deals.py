@@ -11,7 +11,8 @@ Input branching (per row):
 
 Steps per company:
   1. Collect founder profiles (via one of the paths above)
-  2. Format profiles → team_data
+  2. Format profiles → team_data; web search on the team runs for every deal
+     (with LinkedIn: adds public footprint — interviews, articles, talks, credited projects)
   3. Research market + product/competition via Claude web search
   4. Compute data availability facts (deterministic) → score deal via VC screener agent
   5. Write results back to Google Sheet
@@ -106,7 +107,7 @@ def _data_availability(
 ) -> str:
     """Factual summary of what data the pipeline collected — the screener judges data sufficiency from it."""
     lines = [f"- Team data source: {team_source}"]
-    if team_source == "LinkedIn profiles":
+    if team_source.startswith("LinkedIn profiles"):
         with_history = sum(1 for p in profiles if p.get("experiences"))
         if founder_urls_found:
             lines.append(f"- Founder LinkedIn URLs found: {founder_urls_found}; profiles retrieved: {len(profiles)}")
@@ -185,17 +186,28 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
     if not company_website and profiles:
         company_website = (profiles[0].get("company_website") or "").strip()
 
-    # ── 3. Run Claude web search only when no LinkedIn data available ─────
+    # ── 3. Web search on the team — every deal ────────────────────────────
+    # With LinkedIn: the agent builds on the profiles and adds the public footprint
+    # (interviews, articles, talks, credited projects). Without: full team research.
+    team_target = company_website or founder_linkedin_raw or website_note
     if linkedin_team_data:
-        team_data = linkedin_team_data
-        team_source = "LinkedIn profiles"
+        team_source = "LinkedIn profiles + web search (public footprint)"
+        try:
+            web_team_data = research_team(team_target, linkedin_profiles=linkedin_team_data)
+        except Exception as e:  # LinkedIn data alone is enough to score — don't lose the deal
+            print(f"[workflow] Founder web search failed: {e}")
+            lookup_errors.append(f"founder web search failed: {type(e).__name__}")
+            web_team_data = ""
+        team_data = linkedin_team_data + (f"\n\n{web_team_data}" if web_team_data else "")
     else:
-        team_data = research_team(company_website or founder_linkedin_raw or website_note)
+        team_data = research_team(team_target)
         team_source = "web search only (no LinkedIn profiles retrieved)"
 
     # ── 4. Research market + product/competition ─────────────────────────
+    # Stealth check on the primary team source only: a web article mentioning
+    # "stealth mode" in passing must not switch off market research.
     is_stealth = note_says_stealth or any(
-        phrase in team_data.lower()
+        phrase in (linkedin_team_data or team_data).lower()
         for phrase in ("stealth startup", "stealth company", "stealth mode")
     )
     market_target = company_website or website_note  # a company name is still researchable

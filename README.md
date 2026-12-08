@@ -6,7 +6,7 @@ An AI-powered pipeline for pre-screening early-stage startup deals. Reads compan
 
 For each company row in Google Sheets the pipeline:
 
-1. **Finds the team** — founder LinkedIn profiles via Apify (contact DB → LinkedIn company page), falling back to Claude web search
+1. **Finds the team** — founder LinkedIn profiles via Apify (contact DB → LinkedIn company page), then Claude web search on every deal: with LinkedIn it adds the founders' public footprint (trade-press interviews, own articles/Substack, conference talks, credited projects); without LinkedIn it researches the whole team
 2. **Researches market & product** — Claude web search: one-line market size (sector, figure + year, >$10B verdict) plus product & competition
 3. **Screens with a VC lens** — first judges whether the collected data is sufficient, then assigns a Priority (0–3) with a conviction level capped by that data sufficiency
 4. **Learns from analysts** — a prompt refiner turns analyst feedback in the sheet into small, validated edits to the prompts

@@ -16,20 +16,20 @@ Each entry: what went wrong → rule that prevents it from happening again.
 
 ### 2. Web search loop needs a hard iteration cap
 **What went wrong:** The `while True` loop had no limit. With a detailed prompt, Claude issued 5+ consecutive searches, making the run take many minutes and hit rate limits repeatedly.
-**Rule:** Always set `max_iterations` (e.g. 5) on the web search agentic loop. This caps runtime and API usage without meaningfully reducing research quality.
+**Rule:** Always cap the web search loop: `max_iterations` (resumes, now 3) and `max_searches` (the tool's `max_uses`, now 3 — each search costs $0.01 plus result tokens). Tell the prompt the budget too ("## SEARCH BUDGET") so the model plans its queries.
 
 ### 3. Calibrate max_tokens to fit the full expected output, not just suppress verbosity
 **What went wrong (v1):** Adding "be concise" and "1-2 bullets per section" still produced 4,000–6,000 char outputs. Fixed by adding `max_tokens=500`.
 **What went wrong (v2):** `max_tokens=500` cut the market research output mid-sentence — Claude's preamble narration ate into the budget before the structured content started.
-**Rule:** Set `max_tokens` high enough to complete the full expected output. For 3-section market research: 1500 tokens. Also instruct the prompt to start directly with section headers ("Start with ## MARKET SIZE") to eliminate preamble that wastes the budget.
+**Rule:** Set `max_tokens` high enough to complete the full expected output — and on thinking models (Haiku 5.5, Opus 5.5) thinking counts toward it, so leave several thousand tokens of room (research: 8000, screener: 16000). Control length with the prompt, not a tight `max_tokens`; strip preamble in code (#7).
 
 ### 4. LinkedIn experience descriptions bloat tokens significantly
 **What went wrong:** `_format_team_profiles` included full job description text for each experience entry. With 3 founders, this exceeded the free-tier 50K tokens/min rate limit on every call.
-**Rule:** Strip experience descriptions from LinkedIn profiles before passing to Claude. Title + company + period is sufficient signal for VC screening. Also cap education to top 2 entries and summary to 150 chars.
+**Rule:** Cap what goes into the prompt: descriptions only for the 5 most recent roles, 300 chars each (they carry role scope the screener needs); education top 2; summary 150 chars. (Originally all descriptions were stripped — that lost signal once the rate limit was no longer the constraint.)
 
 ### 5. Free-tier Anthropic rate limits (50K tokens/min) are tight for this pipeline
 **What went wrong:** Running two deals back-to-back with LinkedIn enrichment + market research exhausted the rate bucket within a minute, causing all calls to fail.
-**Rule:** Add retry with 60s backoff on `RateLimitError`. Keep team and market data concise. For production use, add billing to reach Tier 1 (400K tokens/min).
+**Rule:** Keep the retry with 60s backoff on `RateLimitError` (`tools/claude_client._call_with_retry`). The account is now on a paid tier, so the fixed sleep between companies was removed (2026-12-09); if rate limits return, the retry handles them.
 
 ### 6. On Railway, use GOOGLE_CREDENTIALS_JSON not GOOGLE_CREDENTIALS_PATH
 **What went wrong:** Railway env var was named `GOOGLE_CREDENTIALS_PATH` but set to the JSON content (not a file path). The code tried to open the JSON string as a filename and crashed with `FileNotFoundError`.
@@ -72,4 +72,4 @@ Each entry: what went wrong → rule that prevents it from happening again.
 **Rule:** When changing model or tool version, run a live A/B on the same input with the production limits (max_uses, max_tokens) and read the output text, not just the cost. A newer tool version is not automatically better under tight caps.
 
 ---
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*

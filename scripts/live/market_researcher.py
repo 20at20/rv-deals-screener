@@ -1,6 +1,6 @@
 """
-Test: Market Researcher agent
-Usage: python tests/test_market_researcher.py
+Live check: Market Researcher agent
+Usage: python -m scripts.live.market_researcher   (from the project root; calls paid APIs)
 
 Calls research_market() with a sample company URL and prints the raw output.
 Edit COMPANY_URL below to test different companies.

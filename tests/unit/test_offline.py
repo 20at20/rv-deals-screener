@@ -1,7 +1,7 @@
 """
 Offline unit tests — no API calls, no sheet access, no cost. Run with:  pytest
 
-The scripts in tests/ (test_vc_screener.py etc.) are manual LIVE tests that call paid APIs;
+The scripts in scripts/live/ are manual LIVE tests that call paid APIs;
 pytest.ini restricts collection to tests/unit so they never run by accident.
 """
 
@@ -164,7 +164,6 @@ def test_screen_all_deals_duplicates_and_errors(monkeypatch):
             {"_row_index": 4, "Company website": "new.ai/about"},            # dup within the same run
             {"_row_index": 5, "Company website": "https://boom.io"}]         # raises
     writes = []
-    monkeypatch.setattr(screen.time, "sleep", lambda s: None)
     monkeypatch.setattr(sheets, "get_pending_rows", lambda *a, **k: rows)
     monkeypatch.setattr(sheets, "get_screened_websites", lambda *a, **k: {"tower.dev": (155, "1")})
     monkeypatch.setattr(sheets, "update_row", lambda **kw: writes.append((kw["row_index"], kw["updates"])))
@@ -222,7 +221,6 @@ def test_stealth_note_rows_are_never_deduplicated(monkeypatch):
     rows = [{"_row_index": i, "Company website": "Stealth mode",
              "Founder Linkedins": f"https://www.linkedin.com/in/person{i}/"} for i in range(3, 12)]
     processed, writes = [], []
-    monkeypatch.setattr(screen.time, "sleep", lambda s: None)
     monkeypatch.setattr(sheets, "get_pending_rows", lambda *a, **k: rows)
     monkeypatch.setattr(sheets, "get_screened_websites", lambda *a, **k: {})
     monkeypatch.setattr(sheets, "update_row", lambda **kw: writes.append(kw["updates"]))
@@ -238,7 +236,7 @@ def test_stealth_note_skips_market_research_and_is_reported(monkeypatch):
     monkeypatch.setattr(screen, "research_team", lambda t, **kw: calls.setdefault("team", t) or "## TEAM RESEARCH\nx")
     monkeypatch.setattr(apify, "enrich_linkedin", lambda urls: [{"full_name": "J V", "experiences": [{"title": "CTO", "company": "X"}]}])
     monkeypatch.setattr(screen, "score_deal", lambda **kw: calls.setdefault("facts", kw["data_availability"]) and {"decision": 2, "comment": "c"})
-    monkeypatch.setattr(screen, "run_agent", lambda **kw: "desc")
+    monkeypatch.setattr(screen, "describe_company", lambda *a: "desc")
     monkeypatch.setattr(sheets, "update_row", lambda **kw: None)
     screen.process_one_deal("id", {"_row_index": 3, "Company website": "Stealth mode",
                                    "Founder Linkedins": "https://www.linkedin.com/in/someone/"})
@@ -258,7 +256,7 @@ def _run_linkedin_deal(monkeypatch, research_team):
     monkeypatch.setattr(screen, "research_market", lambda t: seen.setdefault("market", t) or "## MARKET\nMarket: X. $1B (2025).")
     monkeypatch.setattr(apify, "enrich_linkedin", lambda urls: [_PROFILE])
     monkeypatch.setattr(screen, "score_deal", lambda **kw: seen.setdefault("score", kw) and {"decision": 2, "comment": "c"})
-    monkeypatch.setattr(screen, "run_agent", lambda **kw: "desc")
+    monkeypatch.setattr(screen, "describe_company", lambda *a: "desc")
     monkeypatch.setattr(sheets, "update_row", lambda **kw: seen.setdefault("updates", kw["updates"]))
     screen.process_one_deal("id", {"_row_index": 3, "Company website": "https://acme.io",
                                    "Founder Linkedins": "https://www.linkedin.com/in/someone/"})
@@ -328,3 +326,12 @@ def test_web_search_caps_searches_and_reuses_container(monkeypatch):
     assert calls[0]["tools"][0]["max_uses"] == 3
     assert "container" not in calls[0]
     assert calls[1]["container"] == "cnt_1", "a resumed turn must reuse the dynamic-filtering container"
+
+
+def test_describer_loads_its_prompt_file_and_asks_for_low_effort(monkeypatch):
+    import agents.describer as describer
+    calls = {}
+    monkeypatch.setattr(describer, "run_agent", lambda **kw: calls.update(kw) or "A sentence.")
+    assert describer.describe_company("example.com", "context") == "A sentence."
+    assert "one sentence" in calls["system"]  # real file from agent_docs/prompts/
+    assert calls["effort"] == "low" and "example.com" in calls["user"]

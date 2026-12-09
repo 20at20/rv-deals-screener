@@ -1,6 +1,6 @@
 """
-Test: VC Screener agent
-Usage: python tests/test_vc_screener.py
+Live check: VC Screener agent
+Usage: python -m scripts.live.vc_screener   (from the project root; calls paid APIs)
 
 Runs the screener with hardcoded sample data so you can calibrate
 the prompt without touching Apify or web search.

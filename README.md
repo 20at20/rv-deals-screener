@@ -17,22 +17,22 @@ Results are written back to the same row so analysts see everything in one place
 
 ```
 main.py / server.py
-       │
-       └── workflows/screen_deals.py      ← orchestration (W layer)
-                   │
-       │           ├── agents/market_researcher.py   ← Claude agent
-       │           ├── agents/team_researcher.py     ← Claude agent
-       │           └── agents/vc_screener.py         ← Claude agent
-       │
-       └── workflows/refine_prompts.py    ← analyst feedback → prompt edits (W layer)
-                   └── agents/prompt_refiner.py      ← Claude agent
+   │
+   ├── workflows/screen_deals.py       ← screening pipeline (W layer)
+   │      ├── agents/team_researcher.py      ← Claude + web search
+   │      ├── agents/market_researcher.py    ← Claude + web search
+   │      ├── agents/vc_screener.py          ← Claude, the Priority decision
+   │      └── agents/describer.py            ← Claude, one-sentence description
+   │
+   └── workflows/refine_prompts.py     ← analyst feedback → prompt edits (W layer)
+          └── agents/prompt_refiner.py       ← Claude
 
 tools/  (stateless, no AI)
   ├── sheets.py         Google Sheets read/write, domain normalization
   ├── apify.py          LinkedIn founder lookup (raises ApifyError on failure)
   ├── claude_client.py  Anthropic API, web search loop, per-role model config
   ├── prompt_edits.py   applies + validates the refiner's find-and-replace edits
-  └── github_client.py  pushes refined prompts to GitHub
+  └── github_client.py  pushes refined prompts + PROMPT_CHANGELOG.md to GitHub
 ```
 
 The project follows the **WAT framework**: Tools → Agents → Workflows. Prompts live in versioned files under `agent_docs/prompts/`, never inline.
@@ -50,7 +50,7 @@ The project follows the **WAT framework**: Tools → Agents → Workflows. Promp
 
 ```bash
 git clone <this-repo>
-cd rv-deals-screener
+cd <repo-folder>
 pip install -r requirements.txt
 ```
 
@@ -73,8 +73,8 @@ GITHUB_REPO=owner/repo    # optional
 
 # Optional model overrides (defaults in tools/claude_client.py MODEL_DEFAULTS)
 RESEARCH_MODEL=claude-haiku-5-5   # market/team web research, short description
-SCREENER_MODEL=claude-opus-5-5             # the Priority decision
-REFINER_MODEL=claude-sonnet-4-6            # prompt refiner
+SCREENER_MODEL=claude-opus-5-5    # the Priority decision
+REFINER_MODEL=claude-sonnet-4-6   # prompt refiner
 ```
 
 Download your service account JSON from Google Cloud Console and point `GOOGLE_CREDENTIALS_PATH` at it. The service account needs **Editor** access to your Google Sheet.
@@ -94,7 +94,7 @@ The sheet (tab `Sheet1`) must have a header row with these columns:
 | `Comments` | pipeline | `Data:` sufficiency + gaps, `Conviction:`, then the reasoning (or the error / duplicate note) |
 | `Team data`, `Market data` | pipeline | Raw research the decision was based on |
 | `Analyst`, `Analyst Decision`, `Analyst Note` | analyst | Feedback for the prompt refiner |
-| `Analyst Implemented` | both | Empty or `No` = refiner should process it; refiner sets `Yes` once applied |
+| `Analyst Implemented` | both | `No` = refiner should process it (blank rows are ignored); refiner sets `Yes` once applied |
 
 **Statuses:** `Duplicate` — the website's domain was already screened (Comments names the row); `Error` — the run failed (Comments has the reason; set back to `Yes` to retry).
 
@@ -142,14 +142,17 @@ An Apps Script button in the sheet calls `POST /run` with the `X-Webhook-Secret`
 ## Project structure
 
 ```
-agents/          AI agents (one job each, structured I/O)
-agent_docs/      WAT framework docs + versioned prompt files
-tools/           Stateless API wrappers
-workflows/       Orchestration pipelines
-tests/unit/      Offline unit tests (pytest, no API calls)
-tests/test_*.py  Manual LIVE scripts — call paid APIs, run one at a time
-main.py          CLI entry point
-server.py        Webhook server
+agents/              AI agents (one job each, structured I/O)
+agent_docs/          WAT framework doc + versioned prompt files (prompts/)
+tools/               Stateless API wrappers
+workflows/           Orchestration pipelines
+tests/unit/          Offline unit tests (pytest, no API calls)
+scripts/live/        Manual LIVE checks of one agent — call paid APIs
+apps_script/         Copy of the Google Sheets button script
+main.py              CLI entry point
+server.py            Webhook server
+PROMPT_CHANGELOG.md  Why each prompt rule was added
+lessons.md           Rules learned from past mistakes
 ```
 
 ## Development
@@ -160,11 +163,12 @@ pip install -r requirements-dev.txt
 # Offline unit tests — free, under a second
 pytest
 
-# Live tests — real API calls, cost money; edit SCENARIO / COMPANY_URL inside first
-python tests/test_vc_screener.py
-python tests/test_market_researcher.py
+# Live checks — real API calls, cost money; edit SCENARIO / COMPANY_URL inside first
+python -m scripts.live.vc_screener
+python -m scripts.live.market_researcher
+python -m scripts.live.team_researcher
 ```
 
-`pytest.ini` limits pytest to `tests/unit/`, because the live scripts call paid APIs as soon as they are imported.
+`pytest.ini` limits pytest to `tests/unit/`; the live checks are kept outside `tests/` so they never run by accident.
 
 Prompts live in `agent_docs/prompts/`. Edit them there; the agents load them at runtime. `tests/unit` checks that every prompt still contains the markers the code depends on (`tools/prompt_edits.py` → `REQUIRED_MARKERS`).

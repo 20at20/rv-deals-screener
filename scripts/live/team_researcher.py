@@ -1,6 +1,6 @@
 """
-Test: Team Researcher agent
-Usage: python tests/test_team_researcher.py
+Live check: Team Researcher agent
+Usage: python -m scripts.live.team_researcher   (from the project root; calls paid APIs)
 
 Calls research_team() with a sample company URL or LinkedIn URL and prints the raw output.
 Edit TARGET below to test different companies or founders.

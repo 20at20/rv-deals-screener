@@ -1,4 +1,4 @@
-# Prompt Refinement Changelog
+# Prompt Changelog
 
 Each entry is a YAML block: date, case count, and per-file description of what changed and why.
 

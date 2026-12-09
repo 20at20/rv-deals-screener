@@ -2,9 +2,13 @@
 Tool: Anthropic Claude API wrapper
 Layer: T (Tool) — stateless, input in / output out
 
-Provides two functions used by agents:
-  - run_agent()      : returns text response
-  - run_agent_json() : returns parsed JSON dict
+Used by agents (never call the Anthropic SDK directly elsewhere):
+  - model_for()                 : which model a job uses (MODEL_DEFAULTS, overridable by env var)
+  - load_prompt()               : reads a system prompt from agent_docs/prompts/
+  - run_agent()                 : one call, returns the text
+  - run_agent_json()            : one call, returns the parsed JSON dict
+  - run_agent_with_web_search() : call with server-side web search, returns the final text
+All calls retry on rate limits (_call_with_retry).
 """
 
 import json
@@ -73,15 +77,14 @@ def load_prompt(filename: str) -> str:
 def run_agent(
     system: str,
     user: str,
-    tools: list | None = None,
     model: str | None = None,
     max_tokens: int = 2048,
     effort: str | None = None,
 ) -> str:
     """
     Call Claude and return the text response.
+    model: defaults to the "research" model.
     effort: "low" | "medium" | "high" | "xhigh" | "max" — reasoning depth on models that support it.
-    If tools are provided (e.g. web_search), Claude may call them automatically.
     """
     resolved_model = model or model_for("research")
     client = _get_client()
@@ -93,8 +96,6 @@ def run_agent(
         "messages": [{"role": "user", "content": user}],
     }
 
-    if tools:
-        kwargs["tools"] = tools
     if effort:
         kwargs["output_config"] = {"effort": effort}
 

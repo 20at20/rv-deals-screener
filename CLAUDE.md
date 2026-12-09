@@ -4,16 +4,17 @@
 This project is created to make a screening of the projects for early-stage VC firm. It will be used by analytical team. 
 
 ## Structure
-- `tools/` — stateless API wrappers: Google Sheets, Apify, Claude client
-- `agents/` — AI agents: market_researcher, team_researcher, vc_screener
-- `workflows/` — main pipeline: screen_deals.py
+- `tools/` — stateless API wrappers: Google Sheets, Apify, Claude client, GitHub, prompt edit validation
+- `agents/` — AI agents: market_researcher, team_researcher, vc_screener, describer, prompt_refiner
+- `workflows/` — pipelines: screen_deals.py (screening), refine_prompts.py (analyst feedback → prompt edits)
+- `scripts/live/` — manual live checks of single agents (cost money)
 - `agent_docs/prompts/` — versioned system prompt files (never inline prompts)
 
 ## How to run & verify
 - Install: `pip install -r requirements.txt`
 - Run pipeline directly: `python main.py`
 - Run webhook server locally: `python server.py`
-- Offline unit tests (free, run before every push): `pytest` — only `tests/unit/`; `tests/test_*.py` are live scripts that call paid APIs
+- Offline unit tests (free, run before every push): `pytest` — only `tests/unit/`; `scripts/live/*.py` are live checks that call paid APIs (`python -m scripts.live.<name>`)
 - Credentials: copy `.env.template` → `.env` and fill in all values
 
 ## Webhook server (server.py)
@@ -55,4 +56,4 @@ Build Tools first. If logic is written twice, make it a Tool.
 Read these when relevant — do not load all of them every session:
 - `lessons.md` — read at the start of every session, rules learned from past mistakes
 - `agent_docs/wat-framework.md` — full WAT rules and patterns
-- `agent_docs/[other project-specific docs]`
+- `PROMPT_CHANGELOG.md` — why each prompt rule was added (written by the refiner and by hand)

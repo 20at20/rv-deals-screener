@@ -24,14 +24,14 @@ Run-level rules (screen_all_deals):
 """
 
 import re
-import time
 
 import tools.apify as apify
 import tools.sheets as sheets
+from agents.describer import describe_company
 from agents.market_researcher import has_market_data, research_market
 from agents.team_researcher import research_team
 from agents.vc_screener import score_deal
-from tools.claude_client import model_for, run_agent
+from tools.claude_client import model_for
 
 SHEET_NAME = "Sheet1"
 
@@ -182,10 +182,6 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
     profiles = [p for p in profiles if p.get("full_name")]
     linkedin_team_data = _format_team_profiles(profiles) if profiles else ""
 
-    # If we came from the LinkedIn path, try to extract company_website from profile data
-    if not company_website and profiles:
-        company_website = (profiles[0].get("company_website") or "").strip()
-
     # ── 3. Web search on the team — every deal ────────────────────────────
     # With LinkedIn: the agent builds on the profiles and adds the public footprint
     # (interviews, articles, talks, credited projects). Without: full team research.
@@ -242,12 +238,7 @@ def process_one_deal(sheet_id: str, row: dict) -> int:
 
     # ── 6. Short description ──────────────────────────────────────────────
     context_for_description = market_data if has_market_data(market_data) else team_data[:800]
-    short_description = run_agent(
-        system="Write one sentence describing what this company does as a clear business idea. Be specific and laconic — no jargon, no filler words. Output only the sentence, nothing else.",
-        user=f"Company: {company_website or website_note}\n\n{context_for_description}",
-        max_tokens=1024,  # Haiku 5.5 thinks first and thinking counts here; the sentence itself is ~30 tokens
-        effort="low",
-    )
+    short_description = describe_company(company_website or website_note, context_for_description)
 
     # ── 7. Write back ─────────────────────────────────────────────────────
     header_lines = []
@@ -312,7 +303,6 @@ def screen_all_deals(sheet_id: str) -> None:
     screened = sheets.get_screened_websites(sheet_id, sheet_name=SHEET_NAME)
 
     errors, duplicates, succeeded = [], [], 0
-    previous_ran = False
     for row in rows:
         company = row.get("Company website") or row.get("Founder Linkedins") or "unknown"
         domain = sheets.dedupe_key(row.get("Company website") or "")
@@ -328,12 +318,6 @@ def screen_all_deals(sheet_id: str) -> None:
             })
             duplicates.append(company)
             continue
-
-        if previous_ran:
-            # Wait between companies to let Anthropic rate limit bucket refill (50K tokens/min free tier)
-            print("[workflow] Waiting 5s before next company...")
-            time.sleep(5)
-        previous_ran = True
 
         try:
             decision = process_one_deal(sheet_id, row)

@@ -2,20 +2,13 @@
 Workflow: Screen Deals
 Layer: W (Workflow) — deterministic pipeline, no AI branching logic
 
-Input branching (per row):
-  - Founder Linkedins present → enrich directly (skip founder-finder)
-  - Company website only      → find founders via 3-step fallback chain:
-      1a. Contact DB (find_founders) → LinkedIn URLs → enrich_linkedin
-      1b. LinkedIn company page (get_company_founders) → full profiles directly
-      1c. Claude web search (research_team) → text summary
+Founder lookup per row (first source that works):
+  - Founder Linkedins present → enrich those URLs directly
+  - Company website only      → 1a. contact DB (find_founders) → URLs → enrich_linkedin
+                                1b. LinkedIn company page (get_company_founders) → full profiles
+  - Neither found             → team web search alone (research_team)
 
-Steps per company:
-  1. Collect founder profiles (via one of the paths above)
-  2. Format profiles → team_data; web search on the team runs for every deal
-     (with LinkedIn: adds public footprint — interviews, articles, talks, credited projects)
-  3. Research market + product/competition via Claude web search
-  4. Compute data availability facts (deterministic) → score deal via VC screener agent
-  5. Write results back to Google Sheet
+Per-deal steps: see process_one_deal() docstring.
 
 Run-level rules (screen_all_deals):
   - A row whose website domain was already screened is skipped: Make analysis = "Duplicate"
@@ -49,7 +42,15 @@ def _parse_linkedin_urls(raw: str) -> list[str]:
 
 
 def _format_team_profiles(profiles: list[dict]) -> str:
-    """Format enriched LinkedIn profiles into a readable text block."""
+    """
+    Turn LinkedIn profile dicts into the plain-text block the AI agents read (and the sheet's 'Team data').
+
+    Input: profiles in the enrich_linkedin() schema — tools/apify.py normalizes every scraper to it.
+    One block per founder, separated by a dashed line:
+        FOUNDER: <name> / Location / Followers / Profile Summary / Top Experience / Education
+    Size limits keep the prompt small without losing signal (lessons.md #4):
+    summary 150 chars; job descriptions only for the 5 most recent roles, 300 chars each; top 2 schools.
+    """
     blocks = []
     for f in profiles:
         summary = (f.get("summary") or "").replace("\n", " ")[:150]
@@ -130,7 +131,22 @@ def _data_availability(
 
 
 def process_one_deal(sheet_id: str, row: dict) -> int:
-    """Screen one row and write results to the sheet. Returns the Priority decision."""
+    """
+    Screen one sheet row end to end and write the results back to that row. Returns the Priority (0–3).
+
+    Steps (each marked by a `# ──` comment below; also described in README "How one deal flows"):
+      1. collect founder LinkedIn profiles  (sheet URLs, or website → contact DB → company page)
+      2. enrich URLs into full profiles
+      3. team web search                    (always; adds a public footprint when LinkedIn exists)
+      4. market research                    (skipped for stealth companies)
+      5. score with the VC screener         (gets a factual data-availability block computed here)
+      6. one-sentence description
+      7. write everything to the row in one batch
+
+    Raises on rows it cannot process (no LinkedIn, no usable website/name). screen_all_deals()
+    catches that and marks the row 'Error'. Apify lookup failures do NOT raise: they are recorded
+    in lookup_errors and passed to the screener, so "lookup failed" is never read as "no founders".
+    """
     website_cell = (row.get("Company website") or "").strip()
     founder_linkedin_raw = (row.get("Founder Linkedins") or "").strip()
     additional_context = (row.get("Additional context") or "").strip()

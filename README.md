@@ -37,6 +37,32 @@ tools/  (stateless, no AI)
 
 The project follows the **WAT framework**: Tools → Agents → Workflows. Prompts live in versioned files under `agent_docs/prompts/`, never inline.
 
+## How one deal flows
+
+What happens to a single sheet row, in order. Step 0 is in `screen_all_deals()` and the rest in `process_one_deal()` (both in `workflows/screen_deals.py`), where `# ──` comments mark the same stages.
+
+0. **Pick the rows.** `screen_all_deals()` reads every row with `Make analysis = Yes`. A row whose website domain was already screened is marked `Duplicate` before any paid call. A row that crashes is marked `Error`, and the run continues with the next row.
+1. **Read the inputs.** A `Company website` cell counts as a website only if it looks like a URL (`sheets.looks_like_website`). Anything else ("Stealth mode", a company name) is kept as a note for the AI and is never used as a lookup key.
+2. **Find the founders' LinkedIn profiles.** Uses the first source that works:
+   - `Founder Linkedins` filled in → enrich those URLs (Apify).
+   - Otherwise, website → contact database → the company's LinkedIn page → its founder profiles (Apify).
+   - A failed lookup is recorded as a *lookup error*, not as "no founders", so the screener knows data may exist.
+3. **Team web search (every deal)** — `agents/team_researcher.py`:
+   - *With* LinkedIn profiles, the profiles stay the main source. The search adds a **public footprint** (trade-press interviews, the founder's own articles, conference talks, credited projects) plus facts LinkedIn misses (e.g. an acquisition).
+   - *Without* profiles, it researches the whole team from the web.
+4. **Market research** — `agents/market_researcher.py`: market size with year, product and competitors. Skipped for stealth companies.
+5. **Score** — `agents/vc_screener.py`. The workflow first computes a factual **data availability** block: how many profiles, whether market data was found, lookup errors. The screener then:
+   1. judges `data_sufficiency` (is the data *present*?);
+   2. checks disqualifiers → `Decision 0`;
+   3. rates each founder's execution tier (GOOD / MID / WEAK) and the market → `Decision 1` (high), `2` (medium) or `3` (pass);
+   4. gives a conviction. The code caps conviction by data sufficiency (no "High" on partial data), whatever the model says.
+6. **Short description** — `agents/describer.py`: one sentence on what the company does.
+7. **Write back.** Priority, Comments (data + conviction header, then the reasoning), raw Team/Market data and Short description are written to the row in one batch, and `Make analysis` becomes `Done`.
+
+**Models** (`tools/claude_client.py` → `MODEL_DEFAULTS`): web research and the description use a cheap fast model; the Priority decision uses the most capable one. Each web search agent is capped at 3 searches. A typical deal costs about $0.13 in Claude API calls plus Apify.
+
+**Feedback loop.** Analysts fill `Analyst Decision` / `Analyst Note` and set `Analyst Implemented = No`. The **Refine Prompts** button runs `workflows/refine_prompts.py`, where the refiner agent proposes small find-and-replace edits to the prompts. `tools/prompt_edits.py` rejects any edit that doesn't match exactly once or that removes a section the code depends on. Accepted edits are pushed to GitHub with a line in `PROMPT_CHANGELOG.md`. That push redeploys Railway, so the next screening run uses the new rules.
+
 ## Setup
 
 ### Prerequisites
